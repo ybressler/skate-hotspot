@@ -41,10 +41,30 @@ a {
   color: var(--cobalt);
   text-underline-offset: 2px;
 }
+/* An outline, not a box-shadow, so components that set their own shadow keep a visible ring. */
 :focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+.skip-link {
+  position: absolute;
+  left: var(--space-4);
+  top: calc(env(safe-area-inset-top, 0px) + var(--space-2));
+  z-index: 50;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--r-2);
+  background: var(--text);
+  color: var(--panel);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus-visible {
+  transform: none;
+}
+/* The skip target is focused by script only; it doesn't need a ring around the whole section. */
+#content:focus {
   outline: none;
-  box-shadow: var(--focus);
-  border-radius: var(--r-1);
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -922,8 +942,8 @@ input[type='range'] {
 .dw-zone.is-interactive:focus-visible .dw-zone-dot {
   fill: var(--cobalt);
 }
+/* Drawing spots show focus with their own ring (above), not a box outline. */
 .dw-zone:focus-visible {
-  box-shadow: none;
   outline: none;
 }
 .dw-zone.is-interactive:focus-visible .dw-pain circle:first-of-type {

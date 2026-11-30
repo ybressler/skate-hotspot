@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Moment, Onset, PainMark, Sensation, Severity } from '../domain/types'
 import { ZONE_BY_ID } from '../domain/zones'
+import { onRadioGroupKeyDown, radioTabIndex } from './roving'
 
 const SENSATIONS: { value: Sensation; label: string }[] = [
   { value: 'pressure', label: 'Pressure' },
@@ -38,14 +39,27 @@ interface Props {
 export function MarkEditor({ mark, sideLabel, onChange, onRemove, onClose }: Props) {
   const zone = ZONE_BY_ID[mark.zone]
   const ref = useRef<HTMLElement>(null)
+  // The spot (or list button) that opened these details, so focus can go back to it on close.
+  const opener = useRef<HTMLElement | null>(null)
   const set = (patch: Partial<PainMark>) => onChange({ ...mark, ...patch })
 
   useEffect(() => {
+    const active = document.activeElement as HTMLElement | null
+    if (active && active !== document.body && !ref.current?.contains(active)) opener.current = active
     ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [mark.zone, onClose])
+
+  useEffect(
+    () => () => {
+      // Closing removes the focused control; send focus back to the spot rather than the page top.
+      const el = opener.current
+      if (el?.isConnected && document.activeElement === document.body) el.focus({ preventScroll: true })
+    },
+    [],
+  )
 
   const isAnkle = mark.zone === 'med-malleolus' || mark.zone === 'lat-malleolus'
 
@@ -144,13 +158,14 @@ function Radio<V extends string | number>({
   segmented?: boolean
 }) {
   return (
-    <div className={segmented ? 'segmented' : 'chips'} role="radiogroup" aria-label={label}>
-      {options.map((o) => (
+    <div className={segmented ? 'segmented' : 'chips'} role="radiogroup" aria-label={label} onKeyDown={onRadioGroupKeyDown}>
+      {options.map((o, i) => (
         <button
           key={String(o.value)}
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          tabIndex={radioTabIndex(value === o.value, i, options.some((x) => x.value === value))}
           className={`${segmented ? 'seg' : 'chip'}${value === o.value ? ' is-on' : ''}`}
           data-sev={segmented ? o.value : undefined}
           onClick={() => onChange(o.value)}

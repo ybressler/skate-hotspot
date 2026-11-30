@@ -1,4 +1,5 @@
 import { RESULTS, RESULT_LABEL, type OutcomeResult } from '../../data/schema'
+import { onRadioGroupKeyDown, radioTabIndex } from '../roving'
 
 /** One row of result chips for a change the skater made. Tapping the chosen result again clears it. */
 export function OutcomeChips({
@@ -18,13 +19,14 @@ export function OutcomeChips({
         <span className="q-label">{label}</span>
         {detail && <span className="q-context"> · {detail}</span>}
       </div>
-      <div className="chips" role="radiogroup" aria-label={`Did “${label}” help?`}>
-        {RESULTS.map((r) => (
+      <div className="chips" role="radiogroup" aria-label={`Did “${label}” help?`} onKeyDown={onRadioGroupKeyDown}>
+        {RESULTS.map((r, i) => (
           <button
             key={r}
             type="button"
             role="radio"
             aria-checked={value === r}
+            tabIndex={radioTabIndex(value === r, i, value !== undefined)}
             className={`chip${value === r ? ' is-on' : ''}`}
             onClick={() => onChange(value === r ? undefined : r)}
           >
