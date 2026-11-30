@@ -1,5 +1,6 @@
 import { SIZE_OPTIONS } from '../domain/bont'
 import { BOOTS, EU_SIZES, type BootId, type WheelSetup } from '../domain/equipment'
+import { MAX_PINS, PIN_RANGE, PIN_VIEWS } from '../domain/pins'
 import type {
   Bump,
   LaceTension,
@@ -25,6 +26,7 @@ import {
   type SubmittedFinding,
   type SubmittedFoot,
   type SubmittedMark,
+  type SubmittedPin,
 } from './schema'
 
 /** An array literal that must list every member of the union T (compile error otherwise). */
@@ -170,7 +172,7 @@ function readFoot(v: Reader, x: unknown, path: string): SubmittedFoot {
       rearMm: roundTo(v.num(frame.rearMm, `${path}.frame.rearMm`, -20, 20) ?? 0, 0.5),
       foreAftMm: roundTo(v.num(frame.foreAftMm, `${path}.frame.foreAftMm`, -20, 20) ?? 0, 0.5),
     },
-    marks: v.list(o.marks, `${path}.marks`, (m, p) => readMark(v, m, p), { max: ZONE_IDS.length }) as SubmittedMark[],
+    marks: readMarks(v, o.marks, `${path}.marks`),
     diagnosis: {
       topFindings: v.list(dx.topFindings, `${path}.diagnosis.topFindings`, (f, p) => readFinding(v, f, p), { max: 5 }) as SubmittedFinding[],
       nextActionId: v.optStr(dx.nextActionId, `${path}.diagnosis.nextActionId`, { pattern: ACTION_ID }),
@@ -188,6 +190,13 @@ function roundOpt(n: number | undefined, step: number): number | undefined {
   return n === undefined ? undefined : roundTo(n, step)
 }
 
+/** One mark per spot plus up to MAX_PINS pins, as the app allows. */
+function readMarks(v: Reader, x: unknown, path: string): SubmittedMark[] {
+  const marks = v.list(x, path, (m, p) => readMark(v, m, p), { max: ZONE_IDS.length + MAX_PINS }) as SubmittedMark[]
+  if (marks.filter((m) => m.pin).length > MAX_PINS) v.fail(`${path} has more than ${MAX_PINS} pins.`)
+  return marks
+}
+
 function readMark(v: Reader, x: unknown, path: string): SubmittedMark | undefined {
   const o = v.obj(x, path)
   if (!o) return undefined
@@ -199,7 +208,25 @@ function readMark(v: Reader, x: unknown, path: string): SubmittedMark | undefine
     moments: v.list(o.moments, `${path}.moments`, (m, p) => v.oneOf(m, p, MOMENTS), { max: MOMENTS.length, unique: true }) as Moment[],
     onset: v.oneOf(o.onset, `${path}.onset`, ONSETS) as Onset,
     where: v.optOneOf(o.where, `${path}.where`, ['below', 'on', 'above'] as const),
+    pin: o.pin === undefined ? undefined : readPin(v, o.pin, `${path}.pin`),
   }
+}
+
+/** Out-of-range values are refused, not clamped. Rounding matches build.ts, so the server refuses anything finer. */
+function readPin(v: Reader, x: unknown, path: string): SubmittedPin | undefined {
+  const o = v.obj(x, path)
+  if (!o) return undefined
+  return {
+    u: roundPin(v.num(o.u, `${path}.u`, ...PIN_RANGE.u) ?? 0, 100),
+    v: roundPin(v.num(o.v, `${path}.v`, ...PIN_RANGE.v) ?? 0, 100),
+    h: roundPin(v.num(o.h, `${path}.h`, ...PIN_RANGE.h) ?? 0, 1),
+    view: v.oneOf(o.view, `${path}.view`, PIN_VIEWS) as SubmittedPin['view'],
+  }
+}
+
+/** Rounds to 1/perUnit. Dividing (not multiplying by a step) gives exactly the number JSON would carry. */
+export function roundPin(n: number, perUnit: number): number {
+  return Math.round(n * perUnit) / perUnit + 0
 }
 
 function readFinding(v: Reader, x: unknown, path: string): SubmittedFinding | undefined {
@@ -233,6 +260,10 @@ class Reader {
   private errors: string[]
   constructor(errors: string[]) {
     this.errors = errors
+  }
+
+  fail(message: string) {
+    this.errors.push(message)
   }
 
   obj(x: unknown, path: string): Record<string, unknown> | undefined {

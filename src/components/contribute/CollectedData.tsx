@@ -72,11 +72,16 @@ export function CollectedData({ store, entries, error, onReload }: { store: Cont
                 {agg.marks.L} / {agg.marks.R}
               </dd>
             </div>
+            <div>
+              <dt>Of them pins</dt>
+              <dd>{agg.marks.pins}</dd>
+            </div>
           </dl>
 
           <div className="contrib-collected-grid">
             <div>
               <h3 className="contrib-sub">Where skaters hurt</h3>
+              {agg.marks.pins > 0 && <p className="contrib-quiet">Pins count under the spot nearest to them.</p>}
               <Bars rows={agg.zoneRanking.map((r) => ({ key: r.zone, label: ZONE_BY_ID[r.zone].name, count: r.count }))} />
             </div>
             <div>

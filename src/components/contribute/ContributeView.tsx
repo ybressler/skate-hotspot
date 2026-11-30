@@ -12,8 +12,8 @@ import {
 import { connectStore, type ContributionStore } from '../../data/store'
 import { StoreError } from '../../data/storeUtil'
 import { scrubNote, validateSubmission } from '../../data/validate'
+import { markName } from '../../domain/pins'
 import type { SessionState } from '../../domain/types'
-import { ZONE_BY_ID } from '../../domain/zones'
 import { CollectedData } from './CollectedData'
 import { findingTitle, SENSATION_LABEL, sideName } from './labels'
 import { MyContributions } from './MyContributions'
@@ -98,6 +98,7 @@ export default function ContributeView({ session }: { session: SessionState }) {
   const scrubbed = useMemo(() => scrubNote(note.trim()), [note])
 
   const markCount = session.feet.L.marks.length + session.feet.R.marks.length
+  const hasPins = [...session.feet.L.marks, ...session.feet.R.marks].some((m) => m.pin)
   // Not a blocker message: the button sits right under the box, so its disabled state says enough.
   const problem = store?.readOnlyReason ?? (markCount && consented && !checked.ok ? `Something in your fitting can’t be shared yet: ${checked.errors[0]}` : undefined)
   const canShare = !!store && markCount > 0 && consented && !store.readOnlyReason && checked.ok
@@ -155,7 +156,7 @@ export default function ContributeView({ session }: { session: SessionState }) {
                             {marks.map((m) => (
                               <li key={m.id}>
                                 <span className="contrib-sev" data-sev={m.severity} aria-hidden="true" />
-                                {ZONE_BY_ID[m.zone].name}
+                                {markName(m)}
                                 <span className="contrib-mark-meta">
                                   {SENSATION_LABEL[m.sensation]}, {m.severity} of 3
                                 </span>
@@ -298,6 +299,7 @@ export default function ContributeView({ session }: { session: SessionState }) {
                     <li>Contributions are saved to this page’s database, linked to an opaque account id so only you can change or delete them. The page owner can read them.</li>
                   )}
                   <li>Foot length is rounded to 5 mm and width to 2 mm. Dates are kept to the month.</li>
+                  {hasPins && <li>Where a pin sits is rounded to a hundredth of the foot’s length and width, and to the millimetre in height.</li>}
                   {store?.kind !== 'local' && <li>Delete an entry at any time under Your contributions.</li>}
                   {COUNTS_VISITS && <li>Visits are counted anonymously by Cloudflare Web Analytics, without cookies.</li>}
                 </ul>

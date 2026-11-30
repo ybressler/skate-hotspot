@@ -147,6 +147,272 @@
     outline-offset: 5px;
   }
 }
+
+/*
+ * Pins: a round head on a short needle whose point is where the skater put it, in the same heat
+ * colours as marked spots. The button is the head, so the focus ring is round; the needle and the
+ * point hang below it. ::before is the hit area (head and needle), ::after the name label.
+ */
+.s3d-pin {
+  --head: 15px;
+  --needle: 14px;
+  --pin: var(--heat-2);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--head);
+  height: var(--head);
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--dw-paper);
+  background: radial-gradient(circle at 34% 30%, rgb(255 255 255 / 0.65) 0 16%, transparent 46%), radial-gradient(circle at 60% 70%, transparent 40%, rgb(0 0 0 / 0.18)), var(--pin);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.35), 0 2px 3px rgb(0 0 0 / 0.3), 0 0 0 3.5px color-mix(in srgb, var(--pin) 22%, transparent);
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 1;
+}
+.s3d-pin[data-sev='1'] {
+  --pin: var(--heat-1);
+}
+.s3d-pin[data-sev='3'] {
+  --pin: var(--heat-3);
+}
+.s3d-pin[data-feel='numb'] {
+  --pin: var(--numb);
+  border: 2px dashed var(--numb);
+  background: radial-gradient(circle, var(--numb) 0 2px, var(--dw-paper) 2.5px);
+}
+@media (pointer: coarse) {
+  .s3d-pin {
+    --head: 17px;
+    --needle: 15px;
+  }
+}
+.s3d-pin::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 26px;
+  height: calc(100% + var(--needle) + 10px);
+  transform: translateX(-50%);
+  border-radius: 13px;
+}
+.s3d-pin-needle {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 2px;
+  height: calc(var(--needle) + 2px);
+  margin-left: -1px;
+  border-radius: 0 0 1px 1px;
+  background: linear-gradient(90deg, #66717c, #f2f5f7 45%, #87929d);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.2);
+  pointer-events: none;
+}
+/*
+ * Where the needle meets the boot: a dark point in a soft glow of the pin's colour, laid on the
+ * surface (--lie turns and flattens it to match the surface's angle to the camera).
+ */
+.s3d-pin-tip {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 2px + var(--needle));
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%) var(--lie, scaleY(0.5));
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, rgb(0 0 0 / 0.6) 0 16%, transparent 30%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--pin) 75%, transparent), color-mix(in srgb, var(--pin) 25%, transparent) 60%, transparent);
+  pointer-events: none;
+}
+.s3d-pin::after {
+  content: attr(data-name);
+  position: absolute;
+  left: calc(100% + 7px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--text);
+  font: 600 11px/1.4 var(--font-body);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s;
+}
+.s3d-pin[data-flip]::after {
+  left: auto;
+  right: calc(100% + 7px);
+}
+.s3d-pin:hover::after,
+.s3d-pin:focus-visible::after,
+.s3d-pin.is-selected::after {
+  opacity: 1;
+  visibility: visible;
+}
+.s3d-pin:hover,
+.s3d-pin:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+  z-index: 2;
+}
+.s3d-pin.is-selected {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 3px;
+  z-index: 2;
+  animation: s3d-pulse 1.6s ease-in-out infinite;
+}
+
+/* Pin mode: a tap anywhere on the boot drops the pin, so nothing on top of it takes the tap. */
+.s3d-layer[data-pinning] > * {
+  pointer-events: none;
+}
+.s3d-layer[data-pinning] .s3d-spot:not(.is-marked) {
+  visibility: hidden;
+}
+
+/* The pin aim: a reticle the arrow keys move, labelled with the spot a pin there would be named after. */
+.s3d-aim {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--cobalt);
+  z-index: 3;
+}
+.s3d-aim svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.s3d-aim .s3d-aim-halo {
+  stroke: var(--dw-paper);
+  stroke-opacity: 0.85;
+}
+.s3d-aim[data-off] {
+  color: var(--text-2);
+}
+.s3d-aim[data-off] .s3d-aim-ring {
+  stroke-dasharray: 3 3;
+}
+.s3d-aim::after {
+  content: attr(data-name);
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--cobalt);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--text);
+  font: 600 11px/1.4 var(--font-body);
+  white-space: nowrap;
+}
+.s3d-aim[data-off]::after {
+  border-color: var(--line);
+  color: var(--text-2);
+}
+.s3d-aim[data-flip]::after {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+/* The pin toggle sits in the corner the "drag" hint leaves free. */
+.s3d-pinbtn {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-2);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--text);
+  font: 600 var(--step--1) / 1 var(--font-body);
+  cursor: pointer;
+}
+.s3d-pinbtn svg {
+  flex: none;
+  color: var(--heat-2);
+}
+.s3d-pinbtn svg path {
+  stroke: var(--text-2);
+}
+.s3d-pinbtn:hover {
+  border-color: var(--cobalt);
+}
+.s3d-pinbtn[aria-pressed='true'] {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: var(--panel);
+}
+.s3d-pinbtn[aria-pressed='true'] svg,
+.s3d-pinbtn[aria-pressed='true'] svg path {
+  color: var(--panel);
+  stroke: var(--panel);
+}
+.s3d-pinbtn[aria-disabled='true'] {
+  color: var(--text-2);
+  cursor: not-allowed;
+}
+.s3d-pinbtn[aria-disabled='true'] svg {
+  color: var(--text-3);
+}
+@media (pointer: coarse) {
+  .s3d-pinbtn {
+    min-height: 36px;
+  }
+}
+.s3d-pinhint {
+  position: absolute;
+  left: 50%;
+  top: var(--space-2);
+  z-index: 4;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  margin: 0;
+  padding: 5px 12px;
+  transform: translateX(-50%);
+  border-radius: var(--r-3);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--text);
+  font-size: var(--step--1);
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+/* Read out by screen readers, not shown. */
+.s3d-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .s3d-hint {
   position: absolute;
   right: var(--space-3);

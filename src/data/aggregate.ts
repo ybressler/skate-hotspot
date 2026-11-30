@@ -20,7 +20,8 @@ export interface OutcomeStat {
 
 export interface Aggregate {
   count: number
-  marks: { L: number; R: number; total: number }
+  /** `pins`: how many of the marks were pins dropped in 3D (each also counts under its nearest spot). */
+  marks: { L: number; R: number; total: number; pins: number }
   zones: Record<ZoneId, ZoneStat>
   /** Zones by number of marks, most first; zones never marked are left out. */
   zoneRanking: { zone: ZoneId; count: number }[]
@@ -36,7 +37,7 @@ export function aggregate(stored: StoredSubmission[]): Aggregate {
   const zones = Object.fromEntries(
     ZONES.map((z) => [z.id, { count: 0, bySeverity: [0, 0, 0], bySensation: {} } satisfies ZoneStat]),
   ) as Record<ZoneId, ZoneStat>
-  const marks = { L: 0, R: 0, total: 0 }
+  const marks = { L: 0, R: 0, total: 0, pins: 0 }
   const leading = new Map<string, number>()
   const causes = Object.fromEntries(CAUSES.map((c) => [c, 0])) as Record<Cause, number>
   const outcomes: Record<string, OutcomeStat> = {}
@@ -49,6 +50,7 @@ export function aggregate(stored: StoredSubmission[]): Aggregate {
       const foot = s.feet[side]
       marks[side] += foot.marks.length
       for (const m of foot.marks) {
+        if (m.pin) marks.pins++
         const z = zones[m.zone]
         if (!z) continue
         z.count++

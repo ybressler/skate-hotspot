@@ -11,13 +11,13 @@ Schema version 1 (`src/data/schema.ts`). Every field is optional unless marked r
 | Field | Contents | Why it's needed |
 |---|---|---|
 | `schemaVersion` (required) | `1` | Lets later readers migrate old entries |
-| `appVersion` (required) | e.g. `0.2.0` | Which app build produced it |
+| `appVersion` (required) | e.g. `0.3.0` | Which app build produced it |
 | `knowledgeVersion` (required) | e.g. `kb-1a2b3c4d`, a fingerprint of the rules | Ties `diagnosis` to the exact rule weights that produced it |
 | `createdMonth` (required) | `YYYY-MM` | Coarse timing without an exact date |
 | `boot` | kind (speed or urban), model (a Bont speed boot, or urban), size (Bont mm or EU), wheels, molding history, sessions in the boots | Context for fit findings. Schema v2 added kind and model; v1 was Bont Eclipse only |
 | `skater` | experience, insole, socks, lacing pattern and tension, technique flags (yes/no/unsure) | Inputs the rules read |
 | `feet.L`, `feet.R` (required) | foot length (nearest 5 mm), width (nearest 2 mm), arch, instep, bumps, skate tests, stretched spots, frame position (nearest 0.5 mm), pain marks, and the diagnosis | The core signal |
-| `feet.*.marks` | spot, sensation, severity 1–3, when it happens, how soon it starts, and for ankle bones where on the bone | Where it hurts |
+| `feet.*.marks` | spot, sensation, severity 1–3, when it happens, how soon it starts, and for ankle bones where on the bone. A pin dropped in 3D also has `pin`: `u` (fraction of foot length from the heel) and `v` (fraction of width, + lateral) to 0.01, `h` (mm above the insole) to 1 mm, and `view` (`plan`, `medial`, `lateral` or `rear`); its spot is the one nearest the pin. At most 6 pins per foot | Where it hurts, including between the spots |
 | `feet.*.diagnosis` | top 5 findings (id, score, confidence), the next change suggested, count of red flags | What the rules concluded |
 | `why.causes` | any of: boot shape, boot size, frame, lacing, footbed, technique, not sure | The skater's own view, to compare with the rules |
 | `why.note` | up to 500 characters, scrubbed of contact details | Context the structured fields miss |
@@ -30,7 +30,7 @@ Names, emails, phone numbers, account handles, exact dates, location, device or 
 
 ## Privacy decisions
 
-- **Rounding.** Foot length is rounded to 5 mm, one Bont size step, and width to 2 mm. Frame offsets are rounded to 0.5 mm, the precision the app recommends anyway. The validator rounds too, so the collection server refuses anything more precise.
+- **Rounding.** Foot length is rounded to 5 mm, one Bont size step, and width to 2 mm. Frame offsets are rounded to 0.5 mm, the precision the app recommends anyway. A pin's position is rounded to 0.01 of the foot's length and width (about 3 mm and 1 mm) and 1 mm in height, enough to tell spots apart, coarser than the app keeps it. The validator rounds too, so the collection server refuses anything more precise.
 - **Month only.** `createdMonth` and outcome months are kept to `YYYY-MM`.
 - **Note scrubbing.** `scrubNote()` replaces emails, links, @handles and digit runs of 7 or more (phone numbers) with `[removed]` before sharing. The form shows a warning when it will remove something. Short numbers like "265 mm" are kept.
 - **Linked, not named.** In the claude.ai page, each contributor's entries sit in one document keyed by an opaque account id. That id is what lets a person see, update and delete only their own entries. The page never stores a name or email, and it doesn't declare the `profile` or `email` scopes, so the page can't resolve ids to people. This is pseudonymous, not anonymous: the form says plainly that the page owner can read entries.
@@ -43,7 +43,7 @@ One box, which must be ticked before the Share button works:
 
 > Share this without my name or email. I’m 16 or older and understand this is a fitting aid, not medical advice.
 
-Ticking it records all three conditions in the submission (`shareAnonymously`, `ageOver16`, `notMedical`), with `version: 3`. Version 2 asked for the same three things as three separate boxes; version 1 had only the claude.ai wording. If the wording changes, bump `CONSENT_VERSION` in `schema.ts`.
+Ticking it records all three conditions in the submission (`shareAnonymously`, `ageOver16`, `notMedical`), with `version: 3`. Version 2 asked for the same three things as three separate boxes; version 1 had only the claude.ai wording. If the wording changes, bump `CONSENT_VERSION` in `schema.ts`. Pins didn't change it: the box doesn't list fields, a pin is part of a mark ("your marks" in the Shared line), and the disclosure says how pins are rounded when there are any.
 
 Next to the button, two lines say what is shared and what never is. A "What’s shared, exactly" disclosure holds the rest, depending on where the entry goes, plus the exact JSON:
 
@@ -105,10 +105,12 @@ What it stores, one row per submission (`worker/migrations/0001_init.sql`): a se
 | `npm run worker:smoke` | Runs the Worker on `wrangler dev` with a local D1 and checks submit, list, outcomes and withdraw |
 | `SMOKE_URL=https://… npm --prefix worker run smoke` | The same checks against the live Worker; the test entry is withdrawn at the end |
 | `npm run worker:deploy` | Applies D1 migrations and deploys (needs `npx wrangler login`) |
-| `npm run export` | Downloads everything to `data-exports/` (gitignored) as the app's JSON export shape plus a CSV; spreadsheet formulas in notes are defused |
+| `npm run export` | Downloads everything to `data-exports/` (gitignored) as the app's JSON export shape plus a CSV (a mark is `zone:sensation:severity`, and a pin adds `@u/v/h/view`); spreadsheet formulas in notes are defused |
 | `npm run worker:dev` | Local server for `npm run dev` with `VITE_COLLECT_URL=http://localhost:8787` |
 
 Limits: 6 writes and 60 reads a minute per visitor (approximate, per Cloudflare location), 32 KB per request, 40 entries per contributor. The server also answers `GET /stats` with the total count and nothing else. Security details are in SECURITY.md.
+
+**Deploy order for schema changes.** The Worker bundles the validator from `src/data/`, and it refuses any submission the validator would change, including fields it doesn't know. So when the app starts sending a new field (pins, in app version 0.3.0), deploy the Worker first (`npm run worker:deploy`, then the live smoke test, whose submission includes a pin), and only then merge to `main`, which publishes the site. The other order makes every share with a pin fail with "invalid" until the Worker catches up. A newer Worker is fine with an older page, since new fields are optional. Adding an optional field doesn't change `schemaVersion`: stored entries stay valid, and the validator refuses any other version.
 
 Any server can implement the same contract. Set `VITE_COLLECT_URL=https://your.server/api` at build time. It must be `https://`, or `http://localhost` for development, with no username, password, query or fragment. The public build's Content Security Policy allows `fetch` to that origin and no other. The contributor id is a random token the browser keeps in `localStorage`. It isn't derived from anything about the person.
 

@@ -11,8 +11,10 @@ interface Props {
   proposed?: FramePosition
   marks: PainMark[]
   marking: boolean
-  selected?: ZoneId
+  /** Id of the selected mark. */
+  selected?: string
   onZone?: (z: ZoneId) => void
+  onMark?: (id: string) => void
   compact?: boolean
   tight?: boolean
 }
@@ -42,7 +44,7 @@ const URBAN_HALF: Pt[] = [
 
 const TILT_DEG = 6
 
-export function RearView({ model, answers, proposed, marks, marking, selected, onZone, compact }: Props) {
+export function RearView({ model, answers, proposed, marks, marking, selected, onZone, onMark, compact }: Props) {
   const ns = `rear${useId().replace(/[^a-z0-9]/gi, '')}`
   const { footW, layout, side } = model
   const urban = model.kind === 'urban'
@@ -133,6 +135,7 @@ export function RearView({ model, answers, proposed, marks, marking, selected, o
           marking={marking}
           selected={selected}
           onZone={onZone}
+          onMark={onMark}
         />
       </g>
 

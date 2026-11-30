@@ -820,6 +820,7 @@ export function buildSkate(
   const edgesG = mergeGeometries([bothSides(railEdges), ...(padsAt.length ? [mergeAt(padEdges, padsAt)] : [])])
   for (const g of [bridgeG, padFaces, padEdges]) g.dispose()
   const frame = new THREE.Mesh(frameG, mats.frame)
+  frame.name = 'frame'
   frame.castShadow = true
   group.add(frame)
 
@@ -871,10 +872,12 @@ export function buildSkate(
   )
   for (const g of [tyreG, rimG, housingG, raceG, innerG, spokeG]) g.dispose()
   const tyres = new THREE.Mesh(tyresG, mats.wheel)
+  tyres.name = 'tyres'
   tyres.castShadow = true
   group.add(tyres)
   const spokes = axles.map(([x, y, z]) => {
     const sp = new THREE.Mesh(spokesG, mats.frame)
+    sp.name = 'spokes'
     sp.position.set(x, y, z)
     group.add(sp)
     return sp
@@ -889,15 +892,20 @@ export function buildSkate(
   const soleG = mergeGeometries(soleParts)
   const trimG = trimParts.length ? mergeGeometries(trimParts) : undefined
   for (const g of [...fabricParts, ...metalParts, ...metalFlat, ...darkParts, ...laceParts, ...soleParts, ...trimParts, edgesG]) g.dispose()
-  const fabric = new THREE.Mesh(fabricG, mats.fabric)
-  fabric.name = 'padding'
+  // Named so the marking view can tell what a tap landed on (see pins.ts).
+  const named = (m: THREE.Mesh, name: string) => Object.assign(m, { name })
+  const fabric = named(new THREE.Mesh(fabricG, mats.fabric), 'padding')
   fabric.castShadow = true
-  group.add(new THREE.Mesh(soleG, mats.plastic), fabric, new THREE.Mesh(metalG, mats.bolt), new THREE.Mesh(darkG, mats.hub), new THREE.Mesh(laceG, mats.lace))
+  group.add(
+    named(new THREE.Mesh(soleG, mats.plastic), 'sole'),
+    fabric,
+    named(new THREE.Mesh(metalG, mats.bolt), 'metal'),
+    named(new THREE.Mesh(darkG, mats.hub), 'dark'),
+    named(new THREE.Mesh(laceG, mats.lace), 'laces'),
+  )
 
   if (trimG) {
-    const trim = new THREE.Mesh(trimG, mats.trim)
-    trim.name = 'trim'
-    group.add(trim)
+    group.add(named(new THREE.Mesh(trimG, mats.trim), 'trim'))
     track(trimG)
   }
 

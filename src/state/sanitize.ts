@@ -1,4 +1,5 @@
 import { BOOTS, normalizeSkater, type BootId, type SkateKind, type UrbanMount, type WheelSetup } from '../domain/equipment'
+import { MAX_PINS, PIN_RANGE, PIN_VIEWS } from '../domain/pins'
 import type {
   Bump,
   FootAnswers,
@@ -9,6 +10,7 @@ import type {
   Moment,
   Onset,
   PainMark,
+  PinPoint,
   Sensation,
   SessionState,
   Side,
@@ -44,8 +46,8 @@ const MOUNTS = every<UrbanMount>()(['ufs', 'two-point', 'trinity'])
 const WHEELS = every<WheelSetup>()(['4x110', '3x125', '4x80'])
 const BOOT_IDS = Object.keys(BOOTS) as BootId[]
 
-/** Generous caps: one mark per spot, a long fitting history. */
-export const LIMITS = { marks: ZONE_IDS.length, log: 200, text: 200 } as const
+/** Generous caps: one mark per spot plus a few pins, a long fitting history. */
+export const LIMITS = { marks: ZONE_IDS.length + MAX_PINS, pins: MAX_PINS, log: 200, text: 200 } as const
 
 type Rec = Record<string, unknown>
 const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -120,26 +122,52 @@ function answers(v: unknown): FootAnswers {
 
 const MARK_ID = /^[A-Za-z0-9_-]{1,32}$/
 
+/** A pin's position, clamped to the boot and rounded to 0.001 of the foot and 0.1 mm; undefined if it isn't one. */
+function pin(v: unknown): PinPoint | undefined {
+  if (!isRec(v)) return undefined
+  const u = num(v.u, ...PIN_RANGE.u, 1000)
+  const w = num(v.v, ...PIN_RANGE.v, 1000)
+  const h = num(v.h, ...PIN_RANGE.h, 10)
+  const view = oneOf(v.view, PIN_VIEWS)
+  return u === undefined || w === undefined || h === undefined || !view ? undefined : { u, v: w, h, view }
+}
+
 function marks(v: unknown): PainMark[] {
   if (!Array.isArray(v)) return []
   const seen = new Set<ZoneId>()
+  const ids = new Set<string>()
+  let pins = 0
   const out: PainMark[] = []
   for (const raw of v) {
     if (out.length >= LIMITS.marks) break
     if (!isRec(raw)) continue
     const zone = oneOf(raw.zone, ZONE_IDS)
-    // One mark per spot, as the app enforces.
-    if (!zone || seen.has(zone)) continue
-    seen.add(zone)
+    if (!zone) continue
+    // A pin with a broken position is dropped: its spot was only ever "nearest to the pin".
+    const at = raw.pin === undefined ? undefined : pin(raw.pin)
+    if (raw.pin !== undefined && !at) continue
+    if (at) {
+      if (pins >= LIMITS.pins) continue
+      pins++
+    } else {
+      // One mark per spot, as the app enforces; pins near a spot don't count.
+      if (seen.has(zone)) continue
+      seen.add(zone)
+    }
+    // Ids pick marks out for selection and removal, so they must be unique.
+    let id = typeof raw.id === 'string' && MARK_ID.test(raw.id) ? raw.id : `${at ? 'p' : 'm'}${out.length}-${zone}`
+    for (let n = 2; ids.has(id); n++) id = `${at ? 'p' : 'm'}${out.length}-${n}`
+    ids.add(id)
     out.push(
       compact<PainMark>({
-        id: typeof raw.id === 'string' && MARK_ID.test(raw.id) ? raw.id : `m${out.length}-${zone}`,
+        id,
         zone,
         sensation: oneOf(raw.sensation, SENSATIONS) ?? 'pressure',
         severity: (num(raw.severity, 1, 3, 1) ?? 2) as PainMark['severity'],
         moments: list(raw.moments, MOMENTS, MOMENTS.length) ?? [],
         onset: oneOf(raw.onset, ONSETS) ?? 'minutes',
         where: oneOf(raw.where, ['below', 'on', 'above'] as const),
+        pin: at,
       }),
     )
   }

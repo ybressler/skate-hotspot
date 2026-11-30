@@ -12,8 +12,10 @@ interface Props {
   face: 'medial' | 'lateral'
   marks: PainMark[]
   marking: boolean
-  selected?: ZoneId
+  /** Id of the selected mark. */
+  selected?: string
   onZone?: (z: ZoneId) => void
+  onMark?: (id: string) => void
   compact?: boolean
   tight?: boolean
 }
@@ -111,7 +113,7 @@ const LEG_BACK: Pt[] = [
   [0.06, 0],
 ]
 
-export function SideView({ model, face, marks, marking, selected, onZone, compact, tight }: Props) {
+export function SideView({ model, face, marks, marking, selected, onZone, onMark, compact, tight }: Props) {
   const ns = `side${face}${useId().replace(/[^a-z0-9]/gi, '')}`
   const { footL, bootL, layout } = model
   const urban = model.kind === 'urban'
@@ -327,6 +329,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
         marking={marking}
         selected={selected}
         onZone={onZone}
+        onMark={onMark}
       />
     </svg>
   )

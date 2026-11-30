@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "appVersion": "0.2.0",
+  "appVersion": "0.3.0",
   "knowledgeVersion": "kb-89042882",
   "createdMonth": "2026-11",
   "boot": {
@@ -53,6 +53,21 @@
             "corners"
           ],
           "onset": "immediate"
+        },
+        {
+          "zone": "met5-base",
+          "sensation": "rubbing",
+          "severity": 1,
+          "moments": [
+            "corners"
+          ],
+          "onset": "late",
+          "pin": {
+            "u": 0.48,
+            "v": 0.43,
+            "h": 12,
+            "view": "lateral"
+          }
         }
       ],
       "diagnosis": {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { markName } from '../domain/pins'
 import type { Moment, Onset, PainMark, Sensation, Severity } from '../domain/types'
 import { ZONE_BY_ID } from '../domain/zones'
 import { onRadioGroupKeyDown, radioTabIndex } from './roving'
@@ -38,10 +39,12 @@ interface Props {
 
 export function MarkEditor({ mark, sideLabel, onChange, onRemove, onClose }: Props) {
   const zone = ZONE_BY_ID[mark.zone]
+  const name = markName(mark)
   const ref = useRef<HTMLElement>(null)
   // The spot (or list button) that opened these details, so focus can go back to it on close.
   const opener = useRef<HTMLElement | null>(null)
   const set = (patch: Partial<PainMark>) => onChange({ ...mark, ...patch })
+  const id = mark.id
 
   useEffect(() => {
     const active = document.activeElement as HTMLElement | null
@@ -50,26 +53,33 @@ export function MarkEditor({ mark, sideLabel, onChange, onRemove, onClose }: Pro
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mark.zone, onClose])
+  }, [id, onClose])
 
   useEffect(
     () => () => {
       // Closing removes the focused control; send focus back to the spot rather than the page top.
-      const el = opener.current
-      if (el?.isConnected && document.activeElement === document.body) el.focus({ preventScroll: true })
+      // A pin's details open from the pin aim, which is gone by then: go to the new pin instead.
+      const el = opener.current?.isConnected
+        ? opener.current
+        : Array.from(document.querySelectorAll<HTMLElement>(`[data-mark-id="${CSS.escape(id)}"]`)).find((e) => e.getClientRects().length > 0)
+      if (el && document.activeElement === document.body) el.focus({ preventScroll: true })
     },
-    [],
+    [id],
   )
 
   const isAnkle = mark.zone === 'med-malleolus' || mark.zone === 'lat-malleolus'
 
   return (
-    <section className="editor" id="mark-editor" aria-label={`${zone.name} details`} ref={ref}>
+    <section className="editor" id="mark-editor" aria-label={`${name} details`} ref={ref}>
       <header className="editor-head">
         <div>
-          <p className="eyebrow">{sideLabel} skate · tap the spot again to remove it</p>
-          <h3 className="editor-title">{zone.name}</h3>
-          <p className="editor-anatomy">{zone.anatomy}</p>
+          <p className="eyebrow">
+            {sideLabel} skate · tap the {mark.pin ? 'pin' : 'spot'} again to remove it
+          </p>
+          <h3 className="editor-title">{name}</h3>
+          <p className="editor-anatomy">
+            {mark.pin ? `Counts as the ${zone.name.toLowerCase()} spot in the fix plan · ${zone.anatomy}` : zone.anatomy}
+          </p>
         </div>
         <button type="button" className="icon-btn" aria-label="Close details" onClick={onClose}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">

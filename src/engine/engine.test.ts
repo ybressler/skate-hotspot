@@ -44,6 +44,19 @@ describe('diagnose', () => {
     expect(a.next?.action.id).toBe(b.next?.action.id)
   })
 
+  it('reads a pin as the spot nearest to it, and copes with a pin and a spot on the same spot', () => {
+    const spot = { zone: 'lat-malleolus' as const, sensation: 'pressure' as const, severity: 2 as const, moments: ['corners' as const], onset: 'minutes' as const }
+    const pin = { ...spot, pin: { u: 0.16, v: 0.42, h: 58, view: 'lateral' as const } }
+    const result = (s: SessionState) => {
+      const d = diagnose(s, 'R')
+      return [d.reported.map((f) => [f.hyp.id, f.score]), d.next?.action.id]
+    }
+    expect(result(session({ marks: [pin] }))).toEqual(result(session({ marks: [spot] })))
+    const both = session({ marks: [spot, { ...pin, severity: 3 }, { ...pin, severity: 1 }] })
+    expect(result(both)).toEqual(result(structuredClone(both)))
+    expect(ids(both)[0]).toBe(ids(session({ marks: [{ ...spot, severity: 3 }] }))[0])
+  })
+
   it('example right foot: skate tips in → move the frame toward the big toe, front first', () => {
     const d = diagnose(EXAMPLE_SESSION, 'R')
     expect(d.reported[0].hyp.id).toBe('frame-lateral')

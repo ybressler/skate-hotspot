@@ -105,6 +105,46 @@ describe('validateSubmission', () => {
     expect(r.ok).toBe(false)
   })
 
+  const withPin = (pin: Record<string, unknown>) => {
+    const sess = structuredClone(EXAMPLE_SESSION)
+    sess.feet.R.marks.push({ id: 'pin1', zone: 'heel-back', sensation: 'sharp', severity: 3, moments: [], onset: 'late', pin: { u: 0.012, v: -0.046, h: 41.6, view: 'rear' } })
+    const sub = buildSubmission(sess, input())
+    const marks = sub.feet.R.marks as unknown as Record<string, unknown>[]
+    marks[marks.length - 1].pin = { ...(marks[marks.length - 1].pin as object), ...pin }
+    return sub
+  }
+
+  it('shares a pin rounded to 0.01 of the foot and 1 mm, and accepts it', () => {
+    const sub = withPin({})
+    expect(sub.feet.R.marks.at(-1)).toMatchObject({ zone: 'heel-back', pin: { u: 0.01, v: -0.05, h: 42, view: 'rear' } })
+    expect(validateSubmission(sub)).toEqual({ ok: true, value: sub })
+  })
+
+  it.each([
+    ['an unknown view', { view: 'front' }, 'pin.view'],
+    ['a position off the boot', { h: 400 }, 'pin.h'],
+    ['a coordinate that is not a number', { u: '0.5' }, 'pin.u'],
+  ])('refuses a pin with %s', (_, pin, path) => {
+    const r = validateSubmission(withPin(pin))
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.join(' ')).toContain(path)
+  })
+
+  it('rounds a pin finer than the app shares and drops its unknown keys (so the server refuses both)', () => {
+    const r = validateSubmission(withPin({ u: 0.0123, label: 'my heel' }))
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.value.feet.R.marks.at(-1)!.pin).toEqual({ u: 0.01, v: -0.05, h: 42, view: 'rear' })
+  })
+
+  it('refuses more than six pins on a skate', () => {
+    const sub = withPin({})
+    const pin = sub.feet.R.marks.at(-1)!
+    sub.feet.R.marks.push(...Array.from({ length: 6 }, () => structuredClone(pin)))
+    const r = validateSubmission(sub)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.join(' ')).toContain('more than 6 pins')
+  })
+
   it('drops unknown keys anywhere', () => {
     const s = good() as unknown as Record<string, unknown> & { feet: { L: Record<string, unknown> } }
     s.name = 'Jo Skater'
@@ -138,7 +178,7 @@ describe('aggregate', () => {
       { id: 's_b', submission: two },
     ])
     expect(agg.count).toBe(2)
-    expect(agg.marks).toEqual({ L: 2, R: 4, total: 6 })
+    expect(agg.marks).toEqual({ L: 2, R: 4, total: 6, pins: 0 })
     expect(agg.zones['cuff-outer'].count).toBe(2)
     expect(agg.zones['cuff-outer'].bySeverity).toEqual([0, 2, 0])
     expect(agg.zoneRanking[0].count).toBe(2)

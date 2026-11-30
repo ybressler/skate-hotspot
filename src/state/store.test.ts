@@ -102,6 +102,62 @@ describe('loading a saved session', () => {
     ])
   })
 
+  it('keeps pins: a pin next to a spot mark, its position clamped and rounded, ids unique', () => {
+    const s = sanitizeSession({
+      ...own(),
+      feet: {
+        L: {
+          answers: {},
+          frame: {},
+          marks: [
+            { id: 'a', zone: 'heel-back', sensation: 'pressure', severity: 2, moments: [], onset: 'minutes' },
+            { id: 'b', zone: 'heel-back', sensation: 'sharp', severity: 3, moments: ['pushoff'], onset: 'late', pin: { u: 0.0123456, v: -0.04449, h: 41.26, view: 'rear', extra: 1 } },
+            { id: 'b', zone: 'heel-back', sensation: 'rubbing', severity: 1, moments: [], onset: 'minutes', pin: { u: 9, v: -3, h: 999, view: 'lateral' } },
+          ],
+        },
+        R: {},
+      },
+    })!
+    expect(s.feet.L.marks).toEqual([
+      { id: 'a', zone: 'heel-back', sensation: 'pressure', severity: 2, moments: [], onset: 'minutes' },
+      { id: 'b', zone: 'heel-back', sensation: 'sharp', severity: 3, moments: ['pushoff'], onset: 'late', pin: { u: 0.012, v: -0.044, h: 41.3, view: 'rear' } },
+      { id: 'p2-2', zone: 'heel-back', sensation: 'rubbing', severity: 1, moments: [], onset: 'minutes', pin: { u: 1.15, v: -0.8, h: 240, view: 'lateral' } },
+    ])
+  })
+
+  it.each([
+    ['is not an object', 'here'],
+    ['has an unknown view', { u: 0.5, v: 0, h: 20, view: 'front' }],
+    ['is missing a coordinate', { u: 0.5, h: 20, view: 'plan' }],
+    ['has a coordinate that is not a number', { u: 0.5, v: '0', h: 20, view: 'plan' }],
+    ['has a coordinate that is not finite', { u: 0.5, v: 0, h: null, view: 'plan' }],
+  ])('drops a pin that %s, rather than keep it as a spot', (_, pin) => {
+    const s = sanitizeSession({
+      ...own(),
+      feet: { L: { marks: [{ id: 'x', zone: 'arch', sensation: 'pressure', severity: 2, moments: [], onset: 'minutes', pin }] }, R: {} },
+    })!
+    expect(s.feet.L.marks).toEqual([])
+  })
+
+  it('caps pins per skate on top of one mark per spot', () => {
+    const pin = { u: 0.5, v: 0.4, h: 30, view: 'lateral' }
+    const s = sanitizeSession({
+      ...own(),
+      feet: {
+        L: {
+          marks: [
+            ...Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, zone: 'met5-base', pin })),
+            ...['met1', 'met5', 'arch'].map((zone) => ({ id: zone, zone })),
+          ],
+        },
+        R: {},
+      },
+    })!
+    expect(s.feet.L.marks.filter((m) => m.pin)).toHaveLength(LIMITS.pins)
+    expect(s.feet.L.marks.filter((m) => !m.pin).map((m) => m.zone)).toEqual(['met1', 'met5', 'arch'])
+    expect(LIMITS.marks).toBe(18 + LIMITS.pins)
+  })
+
   it('caps list and text sizes, keeping the newest log entries', () => {
     const many = Array.from({ length: 1000 }, (_, i) => ({
       at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),

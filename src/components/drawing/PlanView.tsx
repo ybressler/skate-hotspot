@@ -11,14 +11,16 @@ interface Props {
   proposed?: FramePosition
   marks: PainMark[]
   marking: boolean
-  selected?: ZoneId
+  /** Id of the selected mark. */
+  selected?: string
   onZone?: (z: ZoneId) => void
+  onMark?: (id: string) => void
   compact?: boolean
   /** Crop to the boot so tap targets stay large on phones. */
   tight?: boolean
 }
 
-export function PlanView({ model, proposed, marks, marking, selected, onZone, compact, tight }: Props) {
+export function PlanView({ model, proposed, marks, marking, selected, onZone, onMark, compact, tight }: Props) {
   const ns = `plan${useId().replace(/[^a-z0-9]/gi, '')}`
   const { footL, footW, layout, side } = model
   const s = side === 'R' ? 1 : -1
@@ -188,6 +190,7 @@ export function PlanView({ model, proposed, marks, marking, selected, onZone, co
         marking={marking}
         selected={selected}
         onZone={onZone}
+        onMark={onMark}
       />
     </svg>
   )

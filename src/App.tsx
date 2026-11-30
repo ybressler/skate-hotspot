@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { buildSkateModel } from './domain/model'
-import type { PainMark, Side, ZoneId } from './domain/types'
+import { MAX_PINS, markName, pinCount, spotMark } from './domain/pins'
+import type { PainMark, PinPoint, Side, ZoneId } from './domain/types'
 import { diagnose } from './engine/engine'
 import type { Diagnosis } from './engine/types'
 import { BothSkates } from './components/BothSkates'
@@ -10,7 +11,6 @@ import { Report } from './components/Report'
 import { SetupPanel } from './components/SetupPanel'
 import { SkateSheet } from './components/SkateSheet'
 import { newMarkId, useSession } from './state/store'
-import { ZONE_BY_ID } from './domain/zones'
 import { bootOf } from './domain/equipment'
 
 type Pane = 'mark' | 'setup' | 'plan'
@@ -49,7 +49,8 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  const [editing, setEditing] = useState<ZoneId | undefined>()
+  /** Id of the mark whose details are open. */
+  const [editing, setEditing] = useState<string | undefined>()
   const [removed, setRemoved] = useState<{ side: Side; mark: PainMark } | undefined>()
 
   const dx = useMemo(() => diagnose(session, side), [session, side])
@@ -58,31 +59,48 @@ export default function App() {
   const model = useMemo(() => buildSkateModel(session, side), [session, side])
 
   const marks = session.feet[side].marks
-  const editingMark = editing ? marks.find((m) => m.zone === editing) : undefined
+  const editingMark = editing ? marks.find((m) => m.id === editing) : undefined
 
-  /**
-   * One mark per spot. Tap a spot to mark and select it; tap the selected spot
-   * again to remove it (with Undo); tap another marked spot to select that one.
-   */
-  const onZone = useCallback(
-    (zone: ZoneId) => {
-      const existing = session.feet[side].marks.find((m) => m.zone === zone)
+  /** Tapping the selected mark again removes it (with Undo); tapping another selects that one. */
+  const onMark = useCallback(
+    (id: string) => {
+      const existing = session.feet[side].marks.find((m) => m.id === id)
       setRemoved(undefined)
-      if (editing === zone) {
-        if (existing) {
-          dispatch({ type: 'mark/remove', side, id: existing.id })
-          setRemoved({ side, mark: existing })
-        }
+      if (!existing) return
+      if (editing === id) {
+        dispatch({ type: 'mark/remove', side, id })
+        setRemoved({ side, mark: existing })
         setEditing(undefined)
         return
       }
-      if (!existing) {
-        const mark: PainMark = { id: newMarkId(), zone, sensation: 'pressure', severity: 2, moments: [], onset: 'minutes' }
-        dispatch({ type: 'mark/upsert', side, mark })
-      }
-      setEditing(zone)
+      setEditing(id)
     },
     [dispatch, session.feet, side, editing],
+  )
+
+  /** One mark per spot: tapping a spot marks and selects it, or acts on its mark as above. */
+  const onZone = useCallback(
+    (zone: ZoneId) => {
+      const existing = spotMark(session.feet[side].marks, zone)
+      if (existing) return onMark(existing.id)
+      setRemoved(undefined)
+      const mark: PainMark = { id: newMarkId(), zone, sensation: 'pressure', severity: 2, moments: [], onset: 'minutes' }
+      dispatch({ type: 'mark/upsert', side, mark })
+      setEditing(mark.id)
+    },
+    [dispatch, session.feet, side, onMark],
+  )
+
+  /** A pin dropped in 3D: marked and selected like a spot, named after the spot nearest to it. */
+  const onPin = useCallback(
+    (pin: PinPoint, zone: ZoneId) => {
+      if (pinCount(session.feet[side].marks) >= MAX_PINS) return
+      setRemoved(undefined)
+      const mark: PainMark = { id: newMarkId(), zone, pin, sensation: 'pressure', severity: 2, moments: [], onset: 'minutes' }
+      dispatch({ type: 'mark/upsert', side, mark })
+      setEditing(mark.id)
+    },
+    [dispatch, session.feet, side],
   )
   const closeEditor = useCallback(() => setEditing(undefined), [])
 
@@ -233,6 +251,8 @@ export default function App() {
             marks={marks}
             selected={editing}
             onZone={onZone}
+            onMark={onMark}
+            onPin={onPin}
             onDeselect={closeEditor}
             editor={
               editingMark && (
@@ -253,7 +273,7 @@ export default function App() {
               removed?.side === side && (
                 <div className="undo" role="status">
                   <span>
-                    Removed <b>{ZONE_BY_ID[removed.mark.zone].name}</b>
+                    Removed <b>{markName(removed.mark)}</b>
                   </span>
                   <button
                     type="button"

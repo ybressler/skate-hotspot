@@ -14,6 +14,7 @@ import type {
   Tri,
   ZoneId,
 } from '../domain/types'
+import type { ViewId } from '../domain/zones'
 import type { Confidence } from '../engine/types'
 
 /**
@@ -27,8 +28,8 @@ import type { Confidence } from '../engine/types'
 
 /** 2: boot carries the skate kind and model (v1 was Bont Eclipse only). */
 export const SCHEMA_VERSION = 2
-/** Bump when the app changes in a way that affects what gets collected. */
-export const APP_VERSION = '0.2.0'
+/** Bump when the app changes in a way that affects what gets collected. 0.3.0: marks can be pins. */
+export const APP_VERSION = '0.3.0'
 /** 3: one box covering all three conditions (v2 had three boxes). The record still keeps each condition. */
 export const CONSENT_VERSION = 3
 export const NOTE_MAX = 500
@@ -60,12 +61,26 @@ export const RESULT_LABEL: Record<OutcomeResult, string> = {
 }
 
 export interface SubmittedMark {
+  /** For a pin, the spot nearest to it. */
   zone: ZoneId
   sensation: Sensation
   severity: Severity
   moments: Moment[]
   onset: Onset
   where?: 'below' | 'on' | 'above'
+  /** Pins only: where it sits, coarser than the app keeps it (see SubmittedPin). */
+  pin?: SubmittedPin
+}
+
+/**
+ * A pin's position (PinPoint in domain/types.ts), rounded: u and v to 0.01 of the foot's length
+ * and width (about 2.7 mm and 1 mm), h to the nearest mm.
+ */
+export interface SubmittedPin {
+  u: number
+  v: number
+  h: number
+  view: ViewId
 }
 
 export interface SubmittedFinding {

@@ -41,6 +41,18 @@ test('fit bench: 3D view with a spot selected, details, and fix plan', async ({ 
   await audit(page, 'fix plan')
 })
 
+test('fit bench: 3D pin mode, then a pin with its details open', async ({ app, page }) => {
+  test.slow() // 3D in a software renderer
+  await app.open()
+  await expect(app.drawing().locator('canvas')).toBeVisible({ timeout: 30_000 })
+  await app.pinToggle().click()
+  await expect(app.pinAim()).toHaveAccessibleName(/near/, { timeout: 30_000 })
+  await audit(page, 'bench (3D, pin mode)')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('region', { name: /^Pin near .+ details$/ })).toBeVisible()
+  await audit(page, 'bench (3D, pin details open)')
+})
+
 test('fit bench: drawing view with a spot selected', async ({ app, page }) => {
   await app.open()
   await page.getByRole('radio', { name: 'Drawing' }).click()

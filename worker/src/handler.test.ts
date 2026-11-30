@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { buildSubmission } from '../../src/data/build'
 import { MAX_ENTRIES_PER_CONTRIBUTOR, type Submission } from '../../src/data/schema'
 import { connectHttp } from '../../src/data/stores/http'
+import { validateSubmission } from '../../src/data/validate'
 import { EXAMPLE_SESSION } from '../../src/state/examples'
-import { MAX_BODY_BYTES, handle, sha256, type Deps, type NewRow, type StoredRow, type SubmissionsDb } from './handler'
+import smokeSubmission from '../scripts/smoke-submission.json?raw'
+import { MAX_BODY_BYTES, canonical, handle, sha256, type Deps, type NewRow, type StoredRow, type SubmissionsDb } from './handler'
 
 const SITE = 'https://skaterpain.com'
 const BASE = 'https://collect.test'
@@ -165,6 +167,27 @@ describe('what it accepts', () => {
     expect((await send('POST', '/submissions', { body: { contributor: 'me', submission: submission() } })).status).toBe(400)
     expect((await send('POST', '/submissions', { body: { contributor: ALICE, submission: { junk: true } } })).status).toBe(422)
     expect(db.rows).toEqual([])
+  })
+
+  it('accepts pins, but not finer or with more in them than the app shares', async () => {
+    const { db, send } = setup()
+    const withPin = (pin: Record<string, unknown>) => {
+      const s = submission()
+      s.feet.R.marks.push({ zone: 'heel-back', sensation: 'sharp', severity: 3, moments: [], onset: 'late', pin: { u: 0.01, v: -0.05, h: 42, view: 'rear', ...pin } as never })
+      return s
+    }
+    expect((await send('POST', '/submissions', { body: { contributor: ALICE, submission: withPin({ h: 41.6 }) } })).status).toBe(422)
+    expect((await send('POST', '/submissions', { body: { contributor: ALICE, submission: withPin({ note: 'left heel' }) } })).status).toBe(422)
+    expect((await send('POST', '/submissions', { body: { contributor: ALICE, submission: withPin({ view: 'front' }) } })).status).toBe(422)
+    expect(db.rows).toEqual([])
+    expect((await send('POST', '/submissions', { body: { contributor: ALICE, submission: withPin({}) } })).status).toBe(201)
+    expect(JSON.parse(db.rows[0].body).feet.R.marks.at(-1).pin).toEqual({ u: 0.01, v: -0.05, h: 42, view: 'rear' })
+  })
+
+  it('accepts the smoke test’s submission (with a pin) as it stands', () => {
+    const smoke = JSON.parse(smokeSubmission) as unknown
+    const checked = validateSubmission(smoke)
+    expect(checked.ok && canonical(checked.value)).toBe(canonical(smoke))
   })
 
   it('validates outcomes like a full submission', async () => {

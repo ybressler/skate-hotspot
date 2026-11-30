@@ -13,7 +13,7 @@ import {
   type Submission,
   type SubmittedFoot,
 } from './schema'
-import { scrubNote } from './validate'
+import { roundPin, scrubNote } from './validate'
 import { bootOf, wheelsOf } from '../domain/equipment'
 
 /**
@@ -83,6 +83,7 @@ function foot(session: SessionState, side: Side): SubmittedFoot {
       moments: [...m.moments],
       onset: m.onset,
       where: m.where,
+      pin: m.pin && { u: roundPin(m.pin.u, 100), v: roundPin(m.pin.v, 100), h: roundPin(m.pin.h, 1), view: m.pin.view },
     })),
     diagnosis: {
       topFindings: dx.reported.slice(0, 5).map((r) => ({ id: r.hyp.id, score: r.score, confidence: r.confidence })),

@@ -36,6 +36,7 @@ function Entry({ entry, store, session, onChanged }: { entry: StoredSubmission; 
   const [draft, setDraft] = useState<Record<string, OutcomeResult | undefined>>({})
 
   const marks = s.feet.L.marks.length + s.feet.R.marks.length
+  const pins = [...s.feet.L.marks, ...s.feet.R.marks].filter((m) => m.pin).length
   const rows = outcomeRows(s.outcomes, session)
 
   const run = async (fn: () => Promise<void>) => {
@@ -58,6 +59,7 @@ function Entry({ entry, store, session, onChanged }: { entry: StoredSubmission; 
         <span className="contrib-entry-month">{monthLabel(s.createdMonth)}</span>
         <span className="contrib-entry-count">
           {marks} mark{marks === 1 ? '' : 's'}
+          {pins > 0 && ` · ${pins} pin${pins === 1 ? '' : 's'}`}
         </span>
       </div>
       <ul className="contrib-entry-findings">

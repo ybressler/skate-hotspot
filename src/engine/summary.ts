@@ -1,5 +1,5 @@
+import { markName } from '../domain/pins'
 import type { SessionState } from '../domain/types'
-import { ZONE_BY_ID } from '../domain/zones'
 import { STAGE_LABEL, type Diagnosis } from './types'
 
 /** Plain-text summary for sharing with a coach or fitter. */
@@ -15,7 +15,7 @@ export function summaryText(session: SessionState, dxs: Diagnosis[]): string {
     }
     lines.push(
       '  Marked: ' +
-        foot.marks.map((m) => `${ZONE_BY_ID[m.zone].name} (${m.sensation}, ${m.severity}/3${m.moments.length ? `, ${m.moments.join('/')}` : ''})`).join('; '),
+        foot.marks.map((m) => `${markName(m)} (${m.sensation}, ${m.severity}/3${m.moments.length ? `, ${m.moments.join('/')}` : ''})`).join('; '),
     )
     lines.push(`  Frame: front ${fmt(foot.frame.frontMm)}, rear ${fmt(foot.frame.rearMm)} from Bont baseline`)
     for (const f of dx.reported.slice(0, 4)) lines.push(`  - ${f.hyp.title} [${f.confidence}, score ${f.score}]`)

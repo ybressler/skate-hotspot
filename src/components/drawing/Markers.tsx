@@ -1,25 +1,29 @@
+import { markName, pinAt } from '../../domain/pins'
 import type { PainMark, ZoneId } from '../../domain/types'
-import { ZONES, type ViewId, type Zone } from '../../domain/zones'
+import { ZONES, ZONE_BY_ID, type ViewId, type Zone } from '../../domain/zones'
 import { f, type Pt } from '../../domain/geometry'
 
 export interface MarkerProps {
   ns: string
   view: ViewId
-  /** Maps a zone's placement for this view into screen (drawing) coordinates. */
+  /** Maps a zone's placement for this view into screen (drawing) coordinates. Pins pass no zone. */
   place: (raw: readonly [number, number], zone?: ZoneId) => Pt
   marks: PainMark[]
   marking: boolean
-  selected?: ZoneId
+  /** Id of the selected mark. */
+  selected?: string
   onZone?: (zone: ZoneId) => void
+  onMark?: (id: string) => void
   /** Drawing units per mm (1 for mm-native views). */
   scale?: number
 }
 
-/** Hit targets for each zone plus the skater's pain marks, drawn over a view. */
-export function Markers({ ns, view, place, marks, marking, selected, onZone, scale = 1 }: MarkerProps) {
+/** Hit targets for each zone plus the skater's pain marks, drawn over a view. Pins dropped in 3D sit on top. */
+export function Markers({ ns, view, place, marks, marking, selected, onZone, onMark, scale = 1 }: MarkerProps) {
   const zones = ZONES.filter((z) => z.at[view])
   const markByZone = new Map<ZoneId, PainMark[]>()
-  for (const m of marks) markByZone.set(m.zone, [...(markByZone.get(m.zone) ?? []), m])
+  for (const m of marks) if (!m.pin) markByZone.set(m.zone, [...(markByZone.get(m.zone) ?? []), m])
+  const pins = marks.filter((m) => m.pin?.view === view)
 
   return (
     <g className="dw-markers">
@@ -36,11 +40,92 @@ export function Markers({ ns, view, place, marks, marking, selected, onZone, sca
             r={z.r * scale}
             marks={zm}
             marking={marking}
-            selected={selected === z.id}
+            selected={!!selected && zm.some((m) => m.id === selected)}
             onZone={onZone}
           />
         )
       })}
+      {pins.map((m) => {
+        const [x, y] = place(pinAt(m.pin!, view))
+        return <PinTarget key={m.id} ns={ns} mark={m} x={x} y={y} k={scale} marking={marking} selected={selected === m.id} onMark={onMark} />
+      })}
+    </g>
+  )
+}
+
+/**
+ * A pin: a round head on a short needle whose point is the spot, with the heat halo there.
+ * Sizes are in mm, scaled by `k`.
+ */
+function PinTarget({
+  ns,
+  mark,
+  x,
+  y,
+  k,
+  marking,
+  selected,
+  onMark,
+}: {
+  ns: string
+  mark: PainMark
+  x: number
+  y: number
+  k: number
+  marking: boolean
+  selected: boolean
+  onMark?: (id: string) => void
+}) {
+  const interactive = marking && !!onMark
+  const name = markName(mark)
+  const numb = mark.sensation === 'numb'
+  const color = numb ? 'var(--numb)' : `var(--heat-${mark.severity})`
+  const halo = numb || mark.sensation === 'burning' ? 'numb' : String(mark.severity)
+  const R = 4.4 * k
+  const L = 9.5 * k
+  const hx = x
+  const hy = y - L - R * 0.7
+  return (
+    <g
+      className={`dw-zone dw-pin${interactive ? ' is-interactive' : ''}${selected ? ' is-selected' : ''}`}
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={interactive ? `${name}, marked ${mark.severity} of 3` : undefined}
+      aria-expanded={interactive ? selected : undefined}
+      aria-controls={interactive && selected ? 'mark-editor' : undefined}
+      data-mark-id={interactive ? mark.id : undefined}
+      onClick={interactive ? () => onMark!(mark.id) : undefined}
+      onKeyDown={
+        interactive
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onMark!(mark.id)
+              }
+            }
+          : undefined
+      }
+    >
+      <title>{`${name} · ${ZONE_BY_ID[mark.zone].anatomy}`}</title>
+      <circle cx={f(x)} cy={f(y)} r={f(R * 2.4)} fill={`url(#${ns}-halo-${halo})`} pointerEvents="none" />
+      {/* Generous invisible hit area over the head and needle. */}
+      <circle cx={f(x)} cy={f(y - (L + R) / 2)} r={f((L + 2 * R) * 0.62)} fill="transparent" />
+      <circle className="dw-pin-ring" cx={f(hx)} cy={f(hy)} r={f(R + 2.4 * k)} fill="none" stroke="var(--cobalt)" strokeWidth={1.4} />
+      <ellipse cx={f(x)} cy={f(y)} rx={f(1.7 * k)} ry={f(0.8 * k)} fill="var(--text)" opacity={0.35} />
+      <path d={`M${f(x)},${f(y)}L${f(hx)},${f(hy + R * 0.6)}`} stroke="var(--text-2)" strokeWidth={1.1 * k} strokeLinecap="round" />
+      <circle
+        className="dw-pin-head"
+        cx={f(hx)}
+        cy={f(hy)}
+        r={f(R)}
+        fill={numb ? 'var(--dw-paper)' : color}
+        stroke={numb ? color : 'var(--dw-paper)'}
+        strokeWidth={numb ? 1.4 : 0.9}
+        strokeDasharray={numb ? '1.8 1.4' : undefined}
+      />
+      <circle cx={f(hx - R * 0.34)} cy={f(hy - R * 0.36)} r={f(R * 0.3)} fill="#fff" opacity={numb ? 0 : 0.55} />
+      {numb && <circle cx={f(hx)} cy={f(hy)} r={f(R * 0.36)} fill={color} />}
+      {selected && <circle cx={f(hx)} cy={f(hy)} r={f(R + 2.4 * k)} fill="none" stroke="var(--cobalt)" strokeWidth={1.6} className="dw-zone-sel" />}
     </g>
   )
 }

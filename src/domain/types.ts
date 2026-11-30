@@ -1,4 +1,5 @@
 import type { BootId, SkateKind, UrbanMount, WheelSetup } from './equipment'
+import type { ViewId } from './zones'
 
 export type Side = 'L' | 'R'
 
@@ -41,6 +42,27 @@ export interface PainMark {
   onset: Onset
   /** Ankle bones only: where on the bone it hurts, which tells you whether the pocket sits too high or low. */
   where?: 'below' | 'on' | 'above'
+  /**
+   * Set when the mark is a pin dropped on the 3D boot rather than one of the spots. `zone` is
+   * then the spot nearest the pin, worked out when it was dropped, so the diagnosis reads the
+   * pin as that spot.
+   */
+  pin?: PinPoint
+}
+
+/**
+ * Where a pin sits, in the same anatomical terms as the spot catalogue (zones.ts), so the 3D
+ * model and the drawing can both place it.
+ */
+export interface PinPoint {
+  /** Fraction of foot length from the heel. */
+  u: number
+  /** Sideways, as a fraction of the foot's width: + = lateral (little-toe side). */
+  v: number
+  /** mm above the insole. */
+  h: number
+  /** The drawing view that looks most squarely at the surface where the pin was dropped. */
+  view: ViewId
 }
 
 /**

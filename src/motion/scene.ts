@@ -4,6 +4,7 @@ import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
 import { BODY, DEFAULT_GEO, type Geo, type Pose, type Vec3 } from './kinematics'
 import { precompile, studioEnvironment } from './lighting'
+import { pinLocal } from './pins'
 import { buildSkate, CUFF_ZONES, makeSkateMaterials, setSkateColors, zoneLocal, type SkateMaterials } from './skateMesh'
 import { CUFF_LEAN } from './urbanBoot'
 import { lowPower } from './lowPower'
@@ -45,6 +46,7 @@ const _b = new THREE.Vector3()
 const _c = new THREE.Vector3()
 const _trunk = new THREE.Vector3()
 const _q = new THREE.Quaternion()
+const _q2 = new THREE.Quaternion()
 const _m = new THREE.Matrix4()
 /** How far an urban cuff swings with the shin, radians: a little back, a lot forward. */
 const CUFF_BACK = 0.12
@@ -65,6 +67,8 @@ interface SkateRig {
   spokes: THREE.Mesh[]
   heat: HeatGlows
   pins: Map<ZoneId, THREE.Mesh>
+  /** Rings for the skater's pins (marks dropped anywhere on the boot), by mark id. */
+  pinMarks: Map<string, THREE.Mesh>
   /** Each spot's position on this skate, in skate space. */
   spots: Map<ZoneId, THREE.Vector3>
   /** Urban: the hinged cuff, and where its spots sit when it is upright. */
@@ -116,6 +120,7 @@ export class SkaterScene {
 
   private marks: Record<Side, PainMark[]> = { L: [], R: [] }
   private geo: Geo
+  private pinG!: THREE.RingGeometry
 
   constructor(container: HTMLElement, colors: SceneColors, geo: Geo = DEFAULT_GEO) {
     this.container = container
@@ -263,33 +268,39 @@ export class SkaterScene {
     group.add(heat.mesh)
     const pins = new Map<ZoneId, THREE.Mesh>()
     const spots = new Map<ZoneId, THREE.Vector3>()
-    const pinG = new THREE.RingGeometry(0.014, 0.019, 32)
-    this.track(pinG)
+    this.pinG ??= new THREE.RingGeometry(0.014, 0.019, 32)
+    this.track(this.pinG)
     for (const z of ZONES) {
       const p = zoneLocal(z.id, s, geo)
       spots.set(z.id, p)
-
-      // A flat ring that always faces the camera: one pass is enough. (Transparent double-sided
-      // materials otherwise draw twice and rebuild their shader key every frame.)
-      const pmat = new THREE.MeshBasicMaterial({
-        color: this.heatColors[2],
-        transparent: true,
-        opacity: 0,
-        depthTest: false,
-        side: THREE.DoubleSide,
-        forceSinglePass: true,
-      })
-      this.track(pmat)
-      const pin = new THREE.Mesh(pinG, pmat)
+      const pin = this.markRing()
       pin.position.copy(p)
-      pin.renderOrder = 11
-      pin.visible = false
       group.add(pin)
       pins.set(z.id, pin)
     }
-    const rig: SkateRig = { group, spokes, heat, pins, spots }
+    const rig: SkateRig = { group, spokes, heat, pins, pinMarks: new Map(), spots }
     if (cuff) rig.cuff = { ...cuff, rest: new Map(CUFF_ZONES.map((z) => [z, spots.get(z)!.clone()])), angle: 0 }
     return rig
+  }
+
+  /**
+   * A flat ring that always faces the camera: one pass is enough. (Transparent double-sided
+   * materials otherwise draw twice and rebuild their shader key every frame.)
+   */
+  private markRing(): THREE.Mesh {
+    const pmat = new THREE.MeshBasicMaterial({
+      color: this.heatColors[2],
+      transparent: true,
+      opacity: 0,
+      depthTest: false,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+    })
+    this.track(pmat)
+    const ring = new THREE.Mesh(this.pinG, pmat)
+    ring.renderOrder = 11
+    ring.visible = false
+    return ring
   }
 
   /**
@@ -350,10 +361,42 @@ export class SkaterScene {
     for (const side of ['L', 'R'] as Side[]) {
       const rig = this.skates[side]
       for (const [zone, pin] of rig.pins) {
-        const m = marks[side].find((k) => k.zone === zone)
+        const m = marks[side].find((k) => k.zone === zone && !k.pin)
         pin.visible = !!m
         if (m) (pin.material as THREE.MeshBasicMaterial).color.copy(this.heatColors[m.severity - 1])
       }
+      this.placePins(side, rig)
+    }
+  }
+
+  /**
+   * A ring at each pin. On urban skates a pin nearest one of the cuff's spots rides the cuff, so
+   * it swings with the shin like those spots do; every other pin stays put on the shell.
+   */
+  private placePins(side: Side, rig: SkateRig) {
+    const s = side === 'R' ? 1 : -1
+    const ids = new Set<string>()
+    for (const m of this.marks[side]) {
+      if (!m.pin) continue
+      ids.add(m.id)
+      let ring = rig.pinMarks.get(m.id)
+      if (!ring) {
+        ring = this.markRing()
+        rig.pinMarks.set(m.id, ring)
+      }
+      const onCuff = rig.cuff && CUFF_ZONES.includes(m.zone)
+      const parent = onCuff ? rig.cuff!.node : rig.group
+      if (ring.parent !== parent) parent.add(ring)
+      // Pins are stored with the cuff upright, which is the cuff group's own frame less the pivot.
+      pinLocal(m.pin, s, this.geo, ring.position)
+      if (onCuff) ring.position.sub(rig.cuff!.pivot)
+      ring.visible = true
+      ;(ring.material as THREE.MeshBasicMaterial).color.copy(this.heatColors[m.severity - 1])
+    }
+    for (const [id, ring] of rig.pinMarks) {
+      if (ids.has(id)) continue
+      ring.removeFromParent()
+      rig.pinMarks.delete(id)
     }
   }
 
@@ -548,11 +591,13 @@ export class SkaterScene {
       const pulse = this.reducedMotion.matches ? 0.75 : 0.55 + 0.45 * Math.sin(this.elapsed * 4)
       // Keep each ring facing the camera in world space despite the skate's rotation.
       _q.setFromRotationMatrix(rig.group.matrix).invert()
-      for (const pin of rig.pins.values()) {
+      for (const pin of [...rig.pins.values(), ...rig.pinMarks.values()]) {
         if (!pin.visible) continue
         ;(pin.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.6 * pulse
         pin.scale.setScalar(0.9 + 0.35 * pulse)
         pin.quaternion.copy(this.camera.quaternion).premultiply(_q)
+        // Rings on a swinging cuff also undo its swing.
+        if (pin.parent !== rig.group) pin.quaternion.premultiply(_q2.setFromAxisAngle(_c.set(0, 0, 1), rig.cuff!.angle))
       }
     }
     this.place('torso', p.pelvis, p.chest)
@@ -607,7 +652,12 @@ export class SkaterScene {
       proj(`knee-${side}`, _a.fromArray(leg.knee))
       const rig = this.skates[side]
       proj(`skate-${side}`, _a.set(0.12, this.geo.insoleY + 0.07, 0).applyMatrix4(rig.group.matrix))
-      for (const m of this.marks[side]) proj(`mark-${side}-${m.zone}`, _a.copy(rig.spots.get(m.zone)!).applyMatrix4(rig.group.matrix))
+      for (const m of this.marks[side]) {
+        const ring = m.pin && rig.pinMarks.get(m.id)
+        // A pin's ring may sit in the swinging cuff, so take its world position from the scene graph.
+        if (ring) proj(`mark-${side}-${m.id}`, _a.setFromMatrixPosition(ring.matrixWorld))
+        else proj(`mark-${side}-${m.id}`, _a.copy(rig.spots.get(m.zone)!).applyMatrix4(rig.group.matrix))
+      }
     }
     const chest = _a.fromArray(p.chest)
     chest.y += 0.16

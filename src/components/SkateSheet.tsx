@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useSyncExternalStore, useState, type ReactNode } from 'react'
 import type { SkateModel } from '../domain/model'
-import type { FootAnswers, FramePosition, PainMark, Side, ZoneId } from '../domain/types'
+import { markInView, markName, spotMark } from '../domain/pins'
+import type { FootAnswers, FramePosition, PainMark, PinPoint, Side, ZoneId } from '../domain/types'
 import { ZONES, ZONE_BY_ID, type ViewId } from '../domain/zones'
 import { PlanView } from './drawing/PlanView'
 import { RearView } from './drawing/RearView'
@@ -69,8 +70,13 @@ interface Props {
   answers: FootAnswers
   proposed?: FramePosition
   marks: PainMark[]
-  selected?: ZoneId
+  /** Id of the selected mark. */
+  selected?: string
   onZone: (z: ZoneId) => void
+  /** A pin was tapped. */
+  onMark: (id: string) => void
+  /** A pin was dropped in 3D. */
+  onPin: (pin: PinPoint, zone: ZoneId) => void
   /** Clicking empty drawing space clears the selection. */
   onDeselect: () => void
   /** Details for the selected spot, shown right under the drawing so the spot stays visible and tappable. */
@@ -79,7 +85,7 @@ interface Props {
   notice?: ReactNode
 }
 
-export function SkateSheet({ side, model, answers, proposed, marks, selected, onZone, onDeselect, editor, notice }: Props) {
+export function SkateSheet({ side, model, answers, proposed, marks, selected, onZone, onMark, onPin, onDeselect, editor, notice }: Props) {
   const [view, setView] = useState<ViewId>('plan')
   const [mode, setModeState] = useState<Mode>(initialMode)
   const setMode = (m: Mode) => {
@@ -121,6 +127,7 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
       marking: !compact,
       selected: compact ? undefined : selected,
       onZone: compact ? undefined : onZone,
+      onMark: compact ? undefined : onMark,
       compact,
       tight: narrow && !compact,
     }
@@ -129,8 +136,9 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
     return <SideView {...common} face={v} />
   }
 
-  const countIn = (v: ViewId) => marks.filter((m) => ZONE_BY_ID[m.zone].at[v]).length
-  const hidden = marks.filter((m) => !ZONE_BY_ID[m.zone].at[view])
+  const countIn = (v: ViewId) => marks.filter((m) => markInView(m, v)).length
+  const hidden = marks.filter((m) => !markInView(m, view))
+  const selectedMark = selected ? marks.find((m) => m.id === selected) : undefined
 
   return (
     <section className="sheet" aria-label={`${side === 'R' ? 'Right' : 'Left'} skate drawing`}>
@@ -159,7 +167,9 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
             </button>
           ))}
         </div>
-        <p className="sheet-hint">{selected ? 'Tap the spot again to remove it' : 'Tap a spot to mark it'}</p>
+        <p className="sheet-hint">
+          {selectedMark ? `Tap the ${selectedMark.pin ? 'pin' : 'spot'} again to remove it` : mode === '3d' ? 'Tap a spot, or drop a pin' : 'Tap a spot to mark it'}
+        </p>
       </div>
 
       <div
@@ -183,6 +193,8 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
               selected={selected}
               view={view}
               onZone={onZone}
+              onMark={onMark}
+              onPin={onPin}
               onDeselect={onDeselect}
             />
           </Suspense>
@@ -198,7 +210,7 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
 
       {hidden.length > 0 && (
         <p className="sheet-note">
-          {hidden.map((m) => ZONE_BY_ID[m.zone].name).join(', ')} {hidden.length === 1 ? 'is' : 'are'} marked in another view.
+          {hidden.map(markName).join(', ')} {hidden.length === 1 ? 'is' : 'are'} marked in another view.
         </p>
       )}
 
@@ -220,13 +232,14 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
         {listOpen && (
           <ul className="spot-grid">
             {ZONES.map((z) => {
-              const m = marks.find((k) => k.zone === z.id)
+              const m = spotMark(marks, z.id)
+              const sel = !!m && selected === m.id
               return (
                 <li key={z.id}>
                   <button
                     type="button"
-                    className={`spot${m ? ' is-marked' : ''}${selected === z.id ? ' is-selected' : ''}`}
-                    aria-expanded={selected === z.id}
+                    className={`spot${m ? ' is-marked' : ''}${sel ? ' is-selected' : ''}`}
+                    aria-expanded={sel}
                     data-sev={m?.severity}
                     onClick={() => onZone(z.id)}
                   >
@@ -236,6 +249,22 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
                 </li>
               )
             })}
+            {marks
+              .filter((m) => m.pin)
+              .map((m) => (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    className={`spot is-marked is-pin${selected === m.id ? ' is-selected' : ''}`}
+                    aria-expanded={selected === m.id}
+                    data-sev={m.severity}
+                    onClick={() => onMark(m.id)}
+                  >
+                    <span className="spot-name">{markName(m)}</span>
+                    <span className="spot-anatomy">Your pin · counts as {ZONE_BY_ID[m.zone].name.toLowerCase()}</span>
+                  </button>
+                </li>
+              ))}
           </ul>
         )}
       </div>

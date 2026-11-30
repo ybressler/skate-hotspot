@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { footOutline, smoothClosedPath } from '../domain/geometry'
+import { markName } from '../domain/pins'
 import type { SessionState, Side, ZoneId } from '../domain/types'
 import { ZONE_BY_ID } from '../domain/zones'
 import { diagnose } from '../engine/engine'
@@ -189,8 +190,8 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
           <div className="m3-label" data-anchor="trunk" />
           {SIDES.flatMap((s) =>
             marks[s].map((m) => (
-              <div key={`mark-${s}-${m.zone}`} className="m3-label m3-label-mark" data-anchor={`mark-${s}-${m.zone}`} data-sev={m.severity}>
-                <b>{s === 'L' ? 'L' : 'R'}</b> {ZONE_BY_ID[m.zone].name} · {m.severity}/3
+              <div key={`mark-${s}-${m.id}`} className="m3-label m3-label-mark" data-anchor={`mark-${s}-${m.id}`} data-sev={m.severity}>
+                <b>{s === 'L' ? 'L' : 'R'}</b> {markName(m)} · {m.severity}/3
               </div>
             )),
           )}

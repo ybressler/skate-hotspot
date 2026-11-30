@@ -994,6 +994,16 @@ input[type='range'] {
 .dw-zone-sel {
   animation: pulse 1.6s ease-in-out infinite;
 }
+/* Pins show focus and hover with a ring around the head. */
+.dw-pin-ring {
+  opacity: 0;
+}
+.dw-pin.is-interactive:hover .dw-pin-ring {
+  opacity: 0.5;
+}
+.dw-pin.is-interactive:focus-visible .dw-pin-ring {
+  opacity: 1;
+}
 @keyframes pulse {
   50% {
     opacity: 0.35;

@@ -24,7 +24,9 @@ mkdirSync(dir, { recursive: true })
 const exported = { format: 'skate-hotspot-contributions', schemaVersion: 2, exportedMonth: month, count: stored.length, submissions: stored }
 writeFileSync(new URL(`skate-hotspot-contributions-${month}.json`, dir), JSON.stringify(exported, null, 2) + '\n')
 
-const marks = (foot) => (foot?.marks ?? []).map((m) => `${m.zone}:${m.sensation}:${m.severity}`).join(' ')
+// A pin is written as its nearest spot plus where it sits: zone:sensation:severity@u/v/h/view.
+const pinAt = (p) => (p ? `@${p.u}/${p.v}/${p.h}/${p.view}` : '')
+const marks = (foot) => (foot?.marks ?? []).map((m) => `${m.zone}:${m.sensation}:${m.severity}${pinAt(m.pin)}`).join(' ')
 const top = (foot) => foot?.diagnosis?.topFindings?.[0]?.id ?? ''
 const columns = {
   id: (e) => e.id,
