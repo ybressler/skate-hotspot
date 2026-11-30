@@ -14,7 +14,7 @@
       "binding": "DB",
       "database_name": "skaterpain",
       // An identifier, not a secret.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4c3c7795-6ca3-42ae-8789-63c8cd42c4e1",
       "migrations_dir": "migrations"
     }
   ],
