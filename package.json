@@ -16,7 +16,11 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "build:pages": "vite build --mode pages --base=./",
     "perf:budget": "node scripts/perf-budget.mjs",
-    "perf": "npm run build:pages && npm run perf:budget && PERF=1 playwright test"
+    "perf": "npm run build:pages && npm run perf:budget && PERF=1 playwright test",
+    "worker:dev": "npm --prefix worker run dev",
+    "worker:smoke": "npm --prefix worker run smoke:local",
+    "worker:deploy": "npm --prefix worker run migrate:remote && npm --prefix worker run deploy",
+    "export": "node scripts/export-contributions.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",

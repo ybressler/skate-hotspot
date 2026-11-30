@@ -150,8 +150,9 @@ function readFoot(v: Reader, x: unknown, path: string): SubmittedFoot {
   const frame = v.obj(o.frame, `${path}.frame`) ?? {}
   const dx = v.obj(o.diagnosis, `${path}.diagnosis`) ?? {}
   return {
-    lengthMm: v.optNum(o.lengthMm, `${path}.lengthMm`, 150, 350),
-    widthMm: v.optNum(o.widthMm, `${path}.widthMm`, 60, 140),
+    // Rounded here too, so a modified client can't share more precise measurements than the app does.
+    lengthMm: roundOpt(v.optNum(o.lengthMm, `${path}.lengthMm`, 150, 350), 5),
+    widthMm: roundOpt(v.optNum(o.widthMm, `${path}.widthMm`, 60, 140), 2),
     arch: v.optOneOf(o.arch, `${path}.arch`, ['low', 'normal', 'high'] as const),
     instep: v.optOneOf(o.instep, `${path}.instep`, ['low', 'normal', 'high'] as const),
     bumps: o.bumps === undefined ? undefined : (v.list(o.bumps, `${path}.bumps`, (b, p) => v.oneOf(b, p, BUMPS), { max: BUMPS.length, unique: true }) as Bump[]),
@@ -165,9 +166,9 @@ function readFoot(v: Reader, x: unknown, path: string): SubmittedFoot {
     stretched:
       o.stretched === undefined ? undefined : (v.list(o.stretched, `${path}.stretched`, (z, p) => v.oneOf(z, p, ZONE_IDS), { max: ZONE_IDS.length, unique: true }) as ZoneId[]),
     frame: {
-      frontMm: v.num(frame.frontMm, `${path}.frame.frontMm`, -20, 20) ?? 0,
-      rearMm: v.num(frame.rearMm, `${path}.frame.rearMm`, -20, 20) ?? 0,
-      foreAftMm: v.num(frame.foreAftMm, `${path}.frame.foreAftMm`, -20, 20) ?? 0,
+      frontMm: roundTo(v.num(frame.frontMm, `${path}.frame.frontMm`, -20, 20) ?? 0, 0.5),
+      rearMm: roundTo(v.num(frame.rearMm, `${path}.frame.rearMm`, -20, 20) ?? 0, 0.5),
+      foreAftMm: roundTo(v.num(frame.foreAftMm, `${path}.frame.foreAftMm`, -20, 20) ?? 0, 0.5),
     },
     marks: v.list(o.marks, `${path}.marks`, (m, p) => readMark(v, m, p), { max: ZONE_IDS.length }) as SubmittedMark[],
     diagnosis: {
@@ -176,6 +177,15 @@ function readFoot(v: Reader, x: unknown, path: string): SubmittedFoot {
       redFlagCount: v.int(dx.redFlagCount, `${path}.diagnosis.redFlagCount`, 0, 20) ?? 0,
     },
   }
+}
+
+/** The same steps build.ts uses: one Bont size step for length, 2 mm for width, 0.5 mm for frame offsets. */
+function roundTo(n: number, step: number): number {
+  return Math.round(n / step) * step
+}
+
+function roundOpt(n: number | undefined, step: number): number | undefined {
+  return n === undefined ? undefined : roundTo(n, step)
 }
 
 function readMark(v: Reader, x: unknown, path: string): SubmittedMark | undefined {

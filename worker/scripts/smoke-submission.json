@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 2,
+  "appVersion": "0.2.0",
+  "knowledgeVersion": "kb-89042882",
+  "createdMonth": "2026-11",
+  "boot": {
+    "kind": "speed",
+    "model": "bont-eclipse",
+    "size": 265,
+    "wheels": "4x110",
+    "heatMolded": "once",
+    "sessions": "some"
+  },
+  "skater": {
+    "level": "club",
+    "insole": "stock",
+    "sock": "thin",
+    "lacing": "standard",
+    "tension": "even",
+    "technique": {
+      "toePush": "no"
+    }
+  },
+  "feet": {
+    "L": {
+      "lengthMm": 265,
+      "widthMm": 108,
+      "arch": "normal",
+      "instep": "normal",
+      "bumps": [
+        "tailors-bunion"
+      ],
+      "tests": {
+        "balanceTip": "stable",
+        "ankleRoll": "neutral",
+        "heelLift": "none",
+        "toeRoom": "touch"
+      },
+      "stretched": [],
+      "frame": {
+        "frontMm": 0,
+        "rearMm": 0,
+        "foreAftMm": 0
+      },
+      "marks": [
+        {
+          "zone": "met5",
+          "sensation": "pressure",
+          "severity": 2,
+          "moments": [
+            "standing",
+            "straights",
+            "corners"
+          ],
+          "onset": "immediate"
+        }
+      ],
+      "diagnosis": {
+        "topFindings": [
+          {
+            "id": "bump-met5",
+            "score": 6,
+            "confidence": "likely"
+          }
+        ],
+        "nextActionId": "donut:met5",
+        "redFlagCount": 0
+      }
+    },
+    "R": {
+      "lengthMm": 265,
+      "widthMm": 104,
+      "arch": "normal",
+      "instep": "normal",
+      "bumps": [],
+      "tests": {
+        "balanceTip": "in",
+        "ankleRoll": "in",
+        "heelLift": "none",
+        "toeRoom": "touch"
+      },
+      "stretched": [],
+      "frame": {
+        "frontMm": 1.5,
+        "rearMm": 0.5,
+        "foreAftMm": 0
+      },
+      "marks": [
+        {
+          "zone": "cuff-outer",
+          "sensation": "pressure",
+          "severity": 2,
+          "moments": [
+            "straights",
+            "corners"
+          ],
+          "onset": "minutes"
+        },
+        {
+          "zone": "lat-malleolus",
+          "sensation": "pressure",
+          "severity": 1,
+          "moments": [
+            "straights"
+          ],
+          "onset": "late"
+        }
+      ],
+      "diagnosis": {
+        "topFindings": [
+          {
+            "id": "frame-lateral",
+            "score": 9,
+            "confidence": "strong"
+          },
+          {
+            "id": "arch-collapse",
+            "score": 3,
+            "confidence": "possible"
+          }
+        ],
+        "nextActionId": "frame-medial",
+        "redFlagCount": 0
+      }
+    }
+  },
+  "why": {
+    "causes": [
+      "frame"
+    ],
+    "note": "smoke test — delete"
+  },
+  "outcomes": [],
+  "consent": {
+    "shareAnonymously": true,
+    "ageOver16": true,
+    "notMedical": true,
+    "version": 1
+  }
+}

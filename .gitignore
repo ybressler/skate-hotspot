@@ -35,6 +35,10 @@ playwright-report
 *.p12
 .claude/settings.local.json
 
+# Wrangler's local state (local D1 databases, dev secrets)
+.wrangler/
+.dev.vars*
+
 # Contributed data: lives in the app's database, never in git
 skate-hotspot-contributions*.json
 exports/

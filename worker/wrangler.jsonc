@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Collects contributions from https://skaterpain.com. See ../DATA.md for the HTTP contract.
+  "name": "skaterpain-collect",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": true,
+  // Every upload would otherwise get its own public URL.
+  "preview_urls": false,
+  "upload_source_maps": true,
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "skaterpain",
+      // An identifier, not a secret.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Per-visitor limits, keyed by a salted hash of the address that is never stored.
+  // Limits are approximate and per Cloudflare location.
+  "ratelimits": [
+    { "name": "WRITE_LIMIT", "namespace_id": "24011", "simple": { "limit": 6, "period": 60 } },
+    { "name": "READ_LIMIT", "namespace_id": "24012", "simple": { "limit": 60, "period": 60 } }
+  ],
+
+  "vars": {
+    "ALLOWED_ORIGIN": "https://skaterpain.com",
+    // `npm run dev` turns this on with --var; never on in production.
+    "DEV_ALLOW_LOCALHOST": "false"
+  },
+
+  "observability": {
+    "enabled": true,
+    // GET and DELETE carry the contributor token in the query string; keep it out of logs and traces.
+    "redact_query_string": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}
