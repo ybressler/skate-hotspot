@@ -7,7 +7,7 @@ There are two layers, each kept small on purpose.
 | Logic | Vitest (`src/**/*.test.ts`) | Pure functions: diagnosis engine, sizing, motion model, data schema | `npm test` |
 | UI contract | Playwright (`e2e/*.spec.ts`) | What a skater can see and do, in a real browser, on desktop and phone | `npm run test:ui` |
 
-Run everything with `npm run test:all`. The UI suite builds the app, serves the production build, and runs Chromium headless at 1366×900 and on a Pixel 7. It takes about 30 s.
+Run everything with `npm run test:all`. The UI suite builds the app, serves the production build, and runs Chromium headless at 1366×900 and on a Pixel 7. It takes about 2 minutes locally.
 
 ## The UI contract
 
@@ -31,6 +31,11 @@ Each test is one promise to the user. If a refactor breaks one, the refactor is 
 11. Sharing requires consent, then the entry appears in your contributions.
 12. Nothing scrolls sideways on a phone, in any section or step.
 
+**Accessibility (`a11y.spec.ts`, `keyboard.spec.ts`)**
+13. axe finds no WCAG 2.1 A/AA violations on the bench (3D and Drawing, with a spot's details open), the Details step, the fix plan, the Motion lab and Contribute, in light and dark. Only the WebGL `<canvas>` is excluded. The few known exceptions are listed by selector in `KNOWN` at the top of the spec, each with the fix it is waiting for; remove an entry when that fix lands, and never add one for a file you can fix.
+14. A spot can be found, marked and described with the keyboard alone: opening the details moves focus into them, each chip group is one Tab stop that arrow keys move through, and Escape closes the details and puts focus back on the spot.
+15. Every Tab stop on the bench is visible and shows a focus ring (a 2 px outline, or the spot's own ring in the drawing).
+
 **Everywhere (`fixtures.ts`)**
 - Any console error or uncaught exception fails the test.
 - No network calls leave the machine: fonts are stubbed.
@@ -46,5 +51,13 @@ Each test is one promise to the user. If a refactor breaks one, the refactor is 
   - A spot is named `"<Spot>"`, or `"<Spot>, marked N of 3"` once marked.
   - The skate toggles are named `"Right skate, N marks"`.
   - The details panel is the region `"<Spot> details"`.
+
+## Accessibility rules for UI changes
+
+- Text needs 4.5:1 contrast against its background in both themes. `--text-3` doesn't reach that, so use it for borders and decoration only, and `--text-2` for small text. White text doesn't pass on `--heat-2` (orange); use dark ink there.
+- Focus is shown with `outline`, set once in `app.css` (`:focus-visible`). Don't remove it. Inside a container with `overflow: hidden`, move the ring inside (`outline-offset: -4px`) rather than hiding it.
+- Groups of choice chips are radio groups. Use `onRadioGroupKeyDown` and `radioTabIndex` from `src/components/roving.ts`, so the group is one Tab stop and arrow keys choose.
+- Ids must be unique on the page. The same question can render in Details and in the fix plan, so derive ids from `useId()`, not from the question.
+- Layouts must work at 320 px wide and with 200% text: let rows wrap (`flex-wrap`, `auto-fit` grids, `minmax(0, 1fr)`) instead of fixing widths.
 
 Debug a failure with `npx playwright test --ui`, or open the trace path printed in the failure output.
