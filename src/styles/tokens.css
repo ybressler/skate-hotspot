@@ -87,7 +87,6 @@
   --space-6: 32px;
   --space-7: 48px;
   --shadow-pop: 0 1px 0 rgba(14, 26, 38, 0.04), 0 12px 32px -12px rgba(14, 26, 38, 0.28);
-  --focus: 0 0 0 3px color-mix(in srgb, var(--cobalt) 45%, transparent);
 
   /* 3D motion lab */
   --m3-bg: #e7edf2;

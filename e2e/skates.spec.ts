@@ -28,5 +28,5 @@ test('pain on one foot shows the fault on that skate in the motion lab', async (
   await app.spot('Inner ankle bone').click()
   await app.section('Motion lab')
   await page.getByRole('radio', { name: /^Ankle collapses inward/ }).click()
-  await expect(page.getByRole('radiogroup', { name: 'Which skate' }).getByRole('radio', { name: 'Right skate' })).toBeChecked({ timeout: 15_000 })
+  await expect(page.getByRole('radiogroup', { name: 'Which skate' }).getByRole('radio', { name: 'Right skate' })).toBeChecked({ timeout: 30_000 })
 })

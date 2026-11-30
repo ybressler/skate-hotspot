@@ -13,8 +13,8 @@ export const test = base.extend<{ app: App }>({
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(`console: ${m.text()}`)
     })
-    // Web fonts are cosmetic; answer them locally so tests run offline and fast.
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }))
+    // Nothing leaves the machine: the app is self-contained, so any outside request is blocked.
+    await page.route((url) => !['localhost', '127.0.0.1'].includes(url.hostname), (route) => route.abort())
     await provide(page)
     expect(errors, 'the page logged errors').toEqual([])
   },

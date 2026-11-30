@@ -38,7 +38,7 @@ Each test is one promise to the user. If a refactor breaks one, the refactor is 
 
 **Everywhere (`fixtures.ts`)**
 - Any console error or uncaught exception fails the test.
-- No network calls leave the machine: fonts are stubbed.
+- No network calls leave the machine: any request to another host is blocked (the app self-hosts its fonts).
 
 ## Writing tests that survive refactors
 
