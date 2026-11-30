@@ -9,11 +9,33 @@ import type { HtmlTagDescriptor, Plugin, ResolvedConfig } from 'vite'
  */
 export function delivery(mode: string): Plugin[] {
   if (mode !== 'pages') return []
-  return [cspPlugin(), fontPreloadPlugin()]
+  return [cspPlugin(), fontPreloadPlugin(), analyticsPlugin()]
 }
 
-/** The policy, with the optional contributions endpoint (VITE_COLLECT_URL) allowed for fetch. */
-export function contentSecurityPolicy(collectUrl?: string): string {
+/**
+ * A Cloudflare Web Analytics site token (VITE_CF_BEACON_TOKEN): 32 lowercase hex
+ * characters. It is written into the HTML, so anything else is refused.
+ */
+export function beaconToken(raw: string | undefined): string | null {
+  return raw && /^[0-9a-f]{32}$/.test(raw) ? raw : null
+}
+
+/**
+ * Adds Cloudflare's Web Analytics beacon before </body>, as Cloudflare documents it
+ * for sites it doesn't proxy. It counts visits without cookies or personal data.
+ */
+export function injectBeacon(html: string, token: string | null): string {
+  if (!token) return html
+  const tag = `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"${token}"}'></script>`
+  return html.replace('</body>', `  ${tag}\n  </body>`)
+}
+
+/**
+ * The policy, with the optional contributions endpoint (VITE_COLLECT_URL) allowed for
+ * fetch, and Cloudflare's analytics script and its reporting endpoint when a beacon
+ * token is set. Nothing else is loosened.
+ */
+export function contentSecurityPolicy(collectUrl?: string, beacon?: string | null): string {
   let collectOrigin = ''
   if (collectUrl) {
     try {
@@ -25,11 +47,11 @@ export function contentSecurityPolicy(collectUrl?: string): string {
   }
   return [
     "default-src 'self'",
-    "script-src 'self'",
+    `script-src 'self'${beacon ? ' https://static.cloudflareinsights.com' : ''}`,
     "style-src 'self'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    `connect-src 'self'${collectOrigin}`,
+    `connect-src 'self'${collectOrigin}${beacon ? ' https://cloudflareinsights.com' : ''}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
@@ -53,7 +75,13 @@ function cspPlugin(): Plugin {
         return [
           {
             tag: 'meta',
-            attrs: { 'http-equiv': 'Content-Security-Policy', content: contentSecurityPolicy(config.env.VITE_COLLECT_URL as string | undefined) },
+            attrs: {
+              'http-equiv': 'Content-Security-Policy',
+              content: contentSecurityPolicy(
+                config.env.VITE_COLLECT_URL as string | undefined,
+                beaconToken(config.env.VITE_CF_BEACON_TOKEN as string | undefined),
+              ),
+            },
             injectTo: 'head-prepend',
           },
           { tag: 'meta', attrs: { name: 'referrer', content: 'strict-origin-when-cross-origin' }, injectTo: 'head-prepend' },
@@ -85,6 +113,21 @@ function fontPreloadPlugin(): Plugin {
           injectTo: 'head',
         }))
       },
+    },
+  }
+}
+
+function analyticsPlugin(): Plugin {
+  let token: string | null = null
+  return {
+    name: 'skate-hotspot:web-analytics',
+    apply: 'build',
+    configResolved(c) {
+      token = beaconToken(c.env.VITE_CF_BEACON_TOKEN as string | undefined)
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) => injectBeacon(html, token),
     },
   }
 }
