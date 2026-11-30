@@ -40,6 +40,9 @@ jobs:
         run: npm test
       - name: Single-file build (claude.ai copy)
         run: npm run build:single
+      # First-load size and "three.js loads on demand"; see scripts/perf-budget.mjs.
+      - name: Size budget
+        run: npm run build:pages && npm run perf:budget
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       # Builds the Pages version, with its Content Security Policy, and tests that.

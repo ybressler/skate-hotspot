@@ -9,6 +9,12 @@ There are two layers, each kept small on purpose.
 
 Run everything with `npm run test:all`. The UI suite builds the app, serves the production build, and runs Chromium headless at 1366×900 and on a Pixel 7. It takes about 2 minutes locally.
 
+## Performance
+
+- **Size budget (in CI):** `npm run build:pages && npm run perf:budget` checks what a first visit downloads (JS and CSS, gzipped), the fonts, and that three.js only loads on demand. Budgets sit at the top of `scripts/perf-budget.mjs`, about 10% above the sizes when they were set; raise one only on purpose, with the reason in the commit.
+- **Runtime check (local, opt-in):** `npm run perf` builds, runs the budget, then `e2e/perf.spec.ts` on desktop and phone. It measures layout shift at load, when the drawing paints, switching between 3D and the drawing, a foot switch in 3D, and Motion lab draw calls per frame, and prints a table. Run it before and after a refactor and compare. Its ceilings are generous and only catch big regressions.
+- Headless Chromium draws 3D in software and on the low-power path. Add `PERF_FULL=1` (full-quality path) and `PERF_GPU=1` (real GPU, macOS) to measure what most visitors get.
+
 ## The UI contract
 
 Each test is one promise to the user. If a refactor breaks one, the refactor is wrong or the promise changed on purpose.

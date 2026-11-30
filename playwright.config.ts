@@ -2,6 +2,12 @@ import { defineConfig, devices } from '@playwright/test'
 
 // PW_PORT lets several checkouts (e.g. git worktrees) run the suite at the same time.
 const PORT = Number(process.env.PW_PORT ?? 4173)
+// PERF=1 runs only the opt-in performance check (e2e/perf.spec.ts); see TESTING.md.
+const PERF = process.env.PERF === '1'
+const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } }
+const phone = devices['Pixel 7']
+// PERF_GPU=1 asks headless Chromium for the real GPU instead of software WebGL.
+const gpu = process.env.PERF_GPU ? { launchOptions: { args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal'] } } : {}
 
 /**
  * UI contract tests: a small set of user-visible promises checked in a real browser
@@ -21,10 +27,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
     reducedMotion: 'reduce',
   },
-  projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } } },
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
-  ],
+  projects: PERF
+    ? [
+        { name: 'perf-desktop', testMatch: 'perf.spec.ts', use: { ...desktop, ...gpu } },
+        { name: 'perf-phone', testMatch: 'perf.spec.ts', use: { ...phone, ...gpu } },
+      ]
+    : [
+        { name: 'desktop', testIgnore: 'perf.spec.ts', use: desktop },
+        { name: 'phone', testIgnore: 'perf.spec.ts', use: phone },
+      ],
   webServer: {
     // The same build that goes live (Pages mode, with its Content Security Policy), so a
     // CSP violation shows up as a console error and fails the suite.
