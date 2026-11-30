@@ -58,3 +58,25 @@ test('nothing scrolls sideways on a phone', async ({ app, page }) => {
   await app.section('Contribute')
   await noSideScroll('Contribute')
 })
+
+test('on the narrowest phones the motion lab fits, and its controls leave the skater uncovered', async ({ app, page }) => {
+  test.slow() // 3D in a software renderer
+  test.skip(!app.phone, 'phone layout only')
+  await page.setViewportSize({ width: 320, height: 640 })
+  await app.open('#motion')
+  const stage = page.getByRole('region', { name: '3D skater' })
+  const view = stage.locator('canvas')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+  expect(sw, 'the motion lab scrolls sideways at 320 px').toBeLessThanOrEqual(cw)
+  const v = (await view.boundingBox())!
+  for (const [name, control] of [
+    ['camera buttons', stage.getByRole('group', { name: 'Camera' })],
+    ['timeline', stage.getByRole('radiogroup', { name: 'Speed' })],
+    ['play button', stage.getByRole('button', { name: 'Play' })],
+  ] as const) {
+    const b = (await control.boundingBox())!
+    const covers = b.x < v.x + v.width && v.x < b.x + b.width && b.y < v.y + v.height && v.y < b.y + b.height
+    expect(covers, `the ${name} cover the 3D view`).toBe(false)
+  }
+})

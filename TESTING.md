@@ -35,7 +35,7 @@ Each test is one promise to the user. If a refactor breaks one, the refactor is 
 9. The header and URL hash both open each section.
 10. The 3D lab renders (or explains why it can't) and follows the chosen form.
 11. Sharing requires consent, then the entry appears in your contributions.
-12. Nothing scrolls sideways on a phone, in any section or step.
+12. Nothing scrolls sideways on a phone, in any section or step. On a 320 px phone the Motion lab still fits, and its camera buttons and timeline sit above and below the 3D view instead of covering the skater.
 
 **Accessibility (`a11y.spec.ts`, `keyboard.spec.ts`)**
 13. axe finds no WCAG 2.1 A/AA violations on the bench (3D and Drawing, with a spot's details open), the Details step, the fix plan, the Motion lab and Contribute, in light and dark. Only the WebGL `<canvas>` is excluded. The few known exceptions are listed by selector in `KNOWN` at the top of the spec, each with the fix it is waiting for; remove an entry when that fix lands, and never add one for a file you can fix.

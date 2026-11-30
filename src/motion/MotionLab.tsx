@@ -624,7 +624,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 function createOverlay() {
   const state = new WeakMap<HTMLElement, { text: string; len: number; w: number; h: number; opacity: string }>()
   let paths: Record<'line' | 'lineMark' | 'dot' | 'dotMark', SVGPathElement> | undefined
-  let size: { w: number; h: number } | undefined
+  let size: { w: number; h: number; top: number; bottom: number } | undefined
   let ro: ResizeObserver | undefined
   type Placed = { el: HTMLElement; a: Anchor; kind: string; dir: number; lx: number; ly: number; w: number; h: number }
 
@@ -656,11 +656,17 @@ function createOverlay() {
       lines.replaceChildren(paths.line, paths.lineMark, paths.dot, paths.dotMark)
     }
     if (!size) {
-      size = { w: layer.clientWidth, h: layer.clientHeight }
-      ro = new ResizeObserver(() => (size = undefined))
-      ro.observe(layer)
+      size = { w: layer.clientWidth, h: layer.clientHeight, ...controlInsets(layer) }
+      if (!ro) {
+        // The stage's own controls change height with the text size, so watch them too.
+        ro = new ResizeObserver(() => (size = undefined))
+        ro.observe(layer)
+        for (const el of layer.parentElement?.querySelectorAll('.m3-views, .m3-timeline') ?? []) ro.observe(el)
+      }
     }
-    const { w: W, h: H } = size
+    const { w: W, h: H, top, bottom } = size
+    const minY = (q: Placed) => q.h / 2 + top
+    const maxY = (q: Placed) => H - q.h / 2 - bottom
     const byId = new Map(anchors.map((a) => [a.id, a]))
     // Labels sit outward from the middle of the skater so they don't cover the body.
     const kl = byId.get('knee-L')
@@ -702,21 +708,24 @@ function createOverlay() {
       st.h = q.h = q.el.offsetHeight || 22
       st.len = st.text.length
     }
-    // Push labels on the same side apart vertically so none overlap.
-    for (const dir of [-1, 1]) {
-      const col = placed.filter((q) => q.dir === dir && q.kind !== 'trunk').sort((a, b) => a.ly - b.ly)
-      for (let i = 1; i < col.length; i++) {
-        const prev = col[i - 1]
-        const min = prev.ly + (prev.h + col[i].h) / 2 + 4
-        if (col[i].ly < min) col[i].ly = min
-      }
-    }
-    // Keep every label inside the stage.
+    // Keep every label inside the stage and clear of its controls.
     for (const q of placed) {
       if (q.kind === 'trunk') q.lx = Math.min(W - q.w / 2 - 6, Math.max(q.w / 2 + 6, q.lx))
       else if (q.dir > 0) q.lx = Math.min(W - q.w - 6, q.lx)
       else q.lx = Math.max(q.w + 6, q.lx)
-      q.ly = Math.min(H - q.h / 2 - 70, Math.max(q.h / 2 + 52, q.ly))
+      q.ly = Math.min(maxY(q), Math.max(minY(q), q.ly))
+    }
+    // Push apart labels that share any width (on a narrow stage that includes both sides): down
+    // first, then back up from the bottom edge, so clamping never stacks two labels.
+    const left = (q: Placed) => (q.kind === 'trunk' ? q.lx - q.w / 2 : q.dir < 0 ? q.lx - q.w : q.lx)
+    const sharesWidth = (a: Placed, b: Placed) => left(a) < left(b) + b.w + 4 && left(b) < left(a) + a.w + 4
+    const gap = (a: Placed, b: Placed) => (a.h + b.h) / 2 + 4
+    placed.sort((a, b) => a.ly - b.ly)
+    for (let i = 1; i < placed.length; i++)
+      for (let j = 0; j < i; j++) if (sharesWidth(placed[i], placed[j])) placed[i].ly = Math.max(placed[i].ly, placed[j].ly + gap(placed[i], placed[j]))
+    for (let i = placed.length - 1; i >= 0; i--) {
+      placed[i].ly = Math.min(placed[i].ly, maxY(placed[i]))
+      for (let k = i + 1; k < placed.length; k++) if (sharesWidth(placed[i], placed[k])) placed[i].ly = Math.min(placed[i].ly, placed[k].ly - gap(placed[i], placed[k]))
     }
     let line = ''
     let lineMark = ''
@@ -746,6 +755,21 @@ function createOverlay() {
   }
   positionLabels.dispose = () => ro?.disconnect()
   return positionLabels
+}
+
+/**
+ * How far the camera chips and the timeline reach into the label layer from its top and bottom
+ * edges, plus a small margin. On phones they sit outside the 3D view, so only the margin remains.
+ */
+function controlInsets(layer: HTMLElement): { top: number; bottom: number } {
+  const box = layer.getBoundingClientRect()
+  const over = (sel: string) => {
+    const r = layer.parentElement?.querySelector(sel)?.getBoundingClientRect()
+    return r && r.height > 0 && r.bottom > box.top && r.top < box.bottom ? r : undefined
+  }
+  const views = over('.m3-views')
+  const timeline = over('.m3-timeline')
+  return { top: (views ? views.bottom - box.top : 0) + 8, bottom: (timeline ? box.bottom - timeline.top : 0) + 8 }
 }
 
 function hasWebGL(): boolean {
