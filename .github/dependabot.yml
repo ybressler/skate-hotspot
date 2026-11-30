@@ -4,11 +4,22 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Let a new release age a week before proposing it: most malicious
+    # package versions are caught and pulled within days.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       dev-dependencies:
         dependency-type: development
+  # Workflows pin actions to commit SHAs; this keeps the SHAs and their
+  # version comments current, in one grouped PR.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
