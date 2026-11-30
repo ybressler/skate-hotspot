@@ -45,11 +45,20 @@ const _b = new THREE.Vector3()
 const _c = new THREE.Vector3()
 const _trunk = new THREE.Vector3()
 const _q = new THREE.Quaternion()
+const _m = new THREE.Matrix4()
+
+/** Every load glow on one skate, drawn in a single call: instance i is ZONES[i]. */
+interface HeatGlows {
+  mesh: THREE.InstancedMesh
+  opacity: THREE.InstancedBufferAttribute
+  /** The loads last written, so a paused frame skips the update. */
+  shown?: ZoneLoad
+}
 
 interface SkateRig {
   group: THREE.Group
   spokes: THREE.Mesh[]
-  heat: Map<ZoneId, THREE.Mesh>
+  heat: HeatGlows
   pins: Map<ZoneId, THREE.Mesh>
   /** Each spot's position on this skate, in skate space. */
   spots: Map<ZoneId, THREE.Vector3>
@@ -243,29 +252,15 @@ export class SkaterScene {
     this.scene.add(group)
 
     // Live load glows and the skater's own marks.
-    const heat = new Map<ZoneId, THREE.Mesh>()
+    const heat = this.buildGlows()
+    group.add(heat.mesh)
     const pins = new Map<ZoneId, THREE.Mesh>()
     const spots = new Map<ZoneId, THREE.Vector3>()
-    const glowG = new THREE.SphereGeometry(0.011, 16, 12)
     const pinG = new THREE.RingGeometry(0.014, 0.019, 32)
-    this.track(glowG, pinG)
+    this.track(pinG)
     for (const z of ZONES) {
       const p = zoneLocal(z.id, s, geo)
       spots.set(z.id, p)
-      const mat = new THREE.MeshBasicMaterial({
-        color: this.heatColors[1],
-        transparent: true,
-        opacity: 0,
-        depthTest: false,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-      this.track(mat)
-      const glow = new THREE.Mesh(glowG, mat)
-      glow.position.copy(p)
-      glow.renderOrder = 10
-      group.add(glow)
-      heat.set(z.id, glow)
 
       // A flat ring that always faces the camera: one pass is enough. (Transparent double-sided
       // materials otherwise draw twice and rebuild their shader key every frame.)
@@ -286,6 +281,46 @@ export class SkaterScene {
       pins.set(z.id, pin)
     }
     return { group, spokes, heat, pins, spots }
+  }
+
+  /**
+   * One instanced sphere per spot, coloured and faded per instance. Each instance's opacity rides
+   * in its own attribute, so the additive blend matches a separate material per glow exactly.
+   */
+  private buildGlows(): HeatGlows {
+    const g = new THREE.SphereGeometry(0.011, 16, 12)
+    const opacity = new THREE.InstancedBufferAttribute(new Float32Array(ZONES.length), 1)
+    opacity.setUsage(THREE.DynamicDrawUsage)
+    g.setAttribute('instanceOpacity', opacity)
+    const mat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      forceSinglePass: true,
+    })
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float instanceOpacity;\nvarying float vInstanceOpacity;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInstanceOpacity = instanceOpacity;')
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vInstanceOpacity;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vInstanceOpacity;')
+    }
+    mat.customProgramCacheKey = () => 'heat-glow'
+    const mesh = new THREE.InstancedMesh(g, mat, ZONES.length)
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    // Colour every instance now, so the shader compiles with per-instance colour from the start.
+    for (let i = 0; i < ZONES.length; i++) {
+      mesh.setMatrixAt(i, _m.makeScale(0, 0, 0))
+      mesh.setColorAt(i, this.heatColors[0])
+    }
+    mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage)
+    mesh.renderOrder = 10
+    // The glows move with their skate; their bounds would go stale, so skip culling (they're tiny).
+    mesh.frustumCulled = false
+    this.track(g, mat, mesh)
+    return { mesh, opacity }
   }
 
   /* ---------------------------- public API ---------------------------- */
@@ -320,6 +355,7 @@ export class SkaterScene {
     this.mats.joint.color.set(c.body)
     setSkateColors(this.skateMats, c)
     this.heatColors = c.heat.map((h) => new THREE.Color(h))
+    for (const side of ['L', 'R'] as Side[]) this.skates[side].heat.shown = undefined
     const old = this.floorTex
     this.floorTex = makeFloorTexture(c)
     this.floorTex.wrapS = this.floorTex.wrapT = THREE.RepeatWrapping
@@ -464,16 +500,8 @@ export class SkaterScene {
       const spin = sk.onGround || this.playing ? this.wheelAngle : 0
       for (const w of rig.spokes) w.rotation.z = spin
 
-      const loads = this.loads?.[side]
+      this.updateGlows(rig, this.loads?.[side])
       const pulse = this.reducedMotion.matches ? 0.75 : 0.55 + 0.45 * Math.sin(this.elapsed * 4)
-      for (const [zone, glow] of rig.heat) {
-        const v = loads ? loads[zone] : 0
-        const mat = glow.material as THREE.MeshBasicMaterial
-        mat.opacity = Math.min(0.95, v * 1.1)
-        mat.color.copy(v > 0.66 ? this.heatColors[2] : v > 0.33 ? this.heatColors[1] : this.heatColors[0])
-        glow.scale.setScalar(0.5 + v * 1.9)
-        glow.visible = v > 0.03
-      }
       // Keep each ring facing the camera in world space despite the skate's rotation.
       _q.setFromRotationMatrix(rig.group.matrix).invert()
       for (const pin of rig.pins.values()) {
@@ -497,6 +525,28 @@ export class SkaterScene {
     helmet.position.fromArray(p.head).addScaledVector(trunkDir, -0.025)
     helmet.position.y += 0.012
     helmet.quaternion.setFromUnitVectors(X_AXIS, _c.set(trunkDir.x, trunkDir.y * 0.35, trunkDir.z).normalize())
+  }
+
+  /** Size, colour and fade each spot's glow by its load; a spot with almost no load is hidden. */
+  private updateGlows(rig: SkateRig, loads: ZoneLoad | undefined) {
+    const heat = rig.heat
+    if (heat.shown === loads && loads) return
+    heat.shown = loads
+    const { mesh, opacity } = heat
+    let any = false
+    for (let i = 0; i < ZONES.length; i++) {
+      const v = loads ? loads[ZONES[i].id] : 0
+      const on = v > 0.03
+      any ||= on
+      const scale = on ? 0.5 + v * 1.9 : 0
+      mesh.setMatrixAt(i, _m.makeScale(scale, scale, scale).setPosition(rig.spots.get(ZONES[i].id)!))
+      mesh.setColorAt(i, v > 0.66 ? this.heatColors[2] : v > 0.33 ? this.heatColors[1] : this.heatColors[0])
+      opacity.setX(i, Math.min(0.95, v * 1.1))
+    }
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.instanceColor!.needsUpdate = true
+    opacity.needsUpdate = true
+    mesh.visible = any
   }
 
   private anchors(p: Pose): Anchor[] {
