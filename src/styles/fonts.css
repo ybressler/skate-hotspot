@@ -42,3 +42,52 @@
   src: url('../../node_modules/@fontsource-variable/martian-mono/files/martian-mono-latin-wght-normal.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+
+/*
+ * Fallbacks sized like the web fonts, used until they arrive, so the swap doesn't reflow
+ * text and move the layout. Widths measured in Chromium:
+ * - Martian Mono is 0.70 em per character against 0.60 em for common monospace fonts;
+ * - Source Sans 3 averages 0.393 em against Arial's 0.415 em;
+ * - Archivo, used for headings at weight 750–800 and 112% width, averages 0.54 em against
+ *   0.472 em for Arial Bold, and its italic caps wordmark 0.849 em against 0.648 em.
+ * Vertical overrides match each web font's ascent and descent (they scale with size-adjust).
+ */
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-style: normal;
+  font-weight: 100 900;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Helvetica Neue Bold');
+  size-adjust: 114.5%;
+  ascent-override: 76.9%;
+  descent-override: 18.3%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-style: italic;
+  font-weight: 100 900;
+  src: local('Arial Bold Italic'), local('Arial-BoldItalicMT'), local('Liberation Sans Bold Italic'), local('Helvetica Neue Bold Italic');
+  size-adjust: 131%;
+  ascent-override: 67.2%;
+  descent-override: 16%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Martian Mono Fallback';
+  src: local('Menlo'), local('DejaVu Sans Mono'), local('Liberation Mono'), local('Courier New');
+  size-adjust: 116.7%;
+  ascent-override: 85.7%;
+  descent-override: 17.1%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Source Sans 3 Fallback';
+  src: local('Arial'), local('Helvetica'), local('Liberation Sans');
+  size-adjust: 94.8%;
+  ascent-override: 107.6%;
+  descent-override: 42.2%;
+  line-gap-override: 0%;
+}

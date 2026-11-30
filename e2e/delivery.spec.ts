@@ -20,9 +20,12 @@ test('serves its own fonts, a strict CSP and makes no third-party requests', asy
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'strict-origin-when-cross-origin')
 
   // Every face the design uses has loaded from this site, including the italic wordmark.
+  // ("… Fallback" faces are sized copies of installed fonts, used until these arrive.)
   const faces = await page.evaluate(async () => {
     await document.fonts.ready
-    return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replace(/"/g, '')} ${f.style}`)
+    return [...document.fonts]
+      .filter((f) => f.status === 'loaded' && !f.family.replace(/"/g, '').endsWith(' Fallback'))
+      .map((f) => `${f.family.replace(/"/g, '')} ${f.style}`)
   })
   expect(new Set(faces)).toEqual(new Set(['Archivo normal', 'Archivo italic', 'Source Sans 3 normal', 'Martian Mono normal']))
 

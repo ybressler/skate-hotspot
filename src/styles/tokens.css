@@ -63,9 +63,9 @@
   --dw-overlap: rgba(212, 42, 53, 0.28);
 
   /* Type */
-  --font-display: 'Archivo', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
-  --font-body: 'Source Sans 3', 'Source Sans Pro', -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-data: 'Martian Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-display: 'Archivo', 'Archivo Fallback', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Source Sans 3', 'Source Sans 3 Fallback', 'Source Sans Pro', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-data: 'Martian Mono', 'Martian Mono Fallback', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   --step--2: 0.6875rem;
   --step--1: 0.8125rem;
