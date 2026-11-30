@@ -64,8 +64,7 @@ test('every Tab stop on the bench is visible and shows a focus ring', async ({ a
   expect(missing, 'Tab stops without a visible focus ring').toEqual([])
 })
 
-// Enable once App.tsx renders <SkipLink target="content" /> first and gives the current section id="content".
-test.fixme('the first Tab offers a skip link that jumps past the header', async ({ app, page }) => {
+test('the first Tab offers a skip link that jumps past the header', async ({ app, page }) => {
   await app.open()
   await page.keyboard.press('Tab')
   const skip = page.getByRole('link', { name: 'Skip to content' })

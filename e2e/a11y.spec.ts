@@ -14,9 +14,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
  * in src/motion/motion.css coloured --text-3 or --heat-3, just under 4.5:1; the fix is to use
  * --text-2 / --danger there. Remove an entry as soon as its fix lands.
  */
-const KNOWN: Record<string, string[]> = {
-  'motion lab': ['.m3-metrics thead th', '.m3-map-key', '.m3-form-match'],
-}
+const KNOWN: Record<string, string[]> = {}
 
 /** Scans the page as it stands, in light and then dark (the theme is pure CSS, so no reload). */
 async function audit(page: Page, where: string) {

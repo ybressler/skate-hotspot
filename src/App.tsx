@@ -4,6 +4,7 @@ import type { PainMark, Side, ZoneId } from './domain/types'
 import { diagnose } from './engine/engine'
 import type { Diagnosis } from './engine/types'
 import { BothSkates } from './components/BothSkates'
+import { SkipLink } from './components/SkipLink'
 import { MarkEditor } from './components/MarkEditor'
 import { Report } from './components/Report'
 import { SetupPanel } from './components/SetupPanel'
@@ -130,6 +131,7 @@ export default function App() {
 
   return (
     <div className="app" data-pane={pane} data-view={view}>
+      <SkipLink target="content" />
       <header className="masthead">
         <div className="brand">
           <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -185,17 +187,21 @@ export default function App() {
       )}
 
       {view === 'motion' && (
-        <Suspense fallback={<p className="loading">Loading the 3D lab…</p>}>
-          <MotionLab session={session} onOpenBench={() => setView('bench')} />
-        </Suspense>
+        <main id="content">
+          <Suspense fallback={<p className="loading">Loading the 3D lab…</p>}>
+            <MotionLab session={session} onOpenBench={() => setView('bench')} />
+          </Suspense>
+        </main>
       )}
       {view === 'contribute' && (
-        <Suspense fallback={<p className="loading">Loading…</p>}>
-          <ContributeView session={session} />
-        </Suspense>
+        <main id="content">
+          <Suspense fallback={<p className="loading">Loading…</p>}>
+            <ContributeView session={session} />
+          </Suspense>
+        </main>
       )}
 
-      <main className="bench" hidden={view !== 'bench'}>
+      <main className="bench" id={view === 'bench' ? 'content' : undefined} hidden={view !== 'bench'}>
         <aside className="pane pane-setup" aria-label="Your skate and feet">
           <h2 className="pane-title">
             <span className="pane-n">2</span> Your skate &amp; feet
