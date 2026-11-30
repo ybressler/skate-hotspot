@@ -29,7 +29,8 @@ import type { Confidence } from '../engine/types'
 export const SCHEMA_VERSION = 2
 /** Bump when the app changes in a way that affects what gets collected. */
 export const APP_VERSION = '0.2.0'
-export const CONSENT_VERSION = 2
+/** 3: one box covering all three conditions (v2 had three boxes). The record still keeps each condition. */
+export const CONSENT_VERSION = 3
 export const NOTE_MAX = 500
 /** Per-contributor cap, keeps one contributor's document well under the 256 KiB limit. */
 export const MAX_ENTRIES_PER_CONTRIBUTOR = 40

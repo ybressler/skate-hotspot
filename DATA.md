@@ -37,22 +37,19 @@ Names, emails, phone numbers, account handles, exact dates, location, device or 
 - **Transparency.** The form shows the exact JSON that will be sent, live, before anything is shared.
 - **Shared data is untrusted.** Every entry read back from storage is validated again before it is shown or counted, and all of it is rendered as text.
 
-### Consent text (version 2)
+### Consent text (version 3)
 
-The person must tick all three:
+One box, which must be ticked before the Share button works:
 
-1. Share my marks and answers without my name or email
-2. I'm 16 or older
-3. I understand this is a fitting aid, not medical advice
+> Share this without my name or email. I’m 16 or older and understand this is a fitting aid, not medical advice.
 
-Above the boxes, depending on where the entry goes:
+Ticking it records all three conditions in the submission (`shareAnonymously`, `ageOver16`, `notMedical`), with `version: 3`. Version 2 asked for the same three things as three separate boxes; version 1 had only the claude.ai wording. If the wording changes, bump `CONSENT_VERSION` in `schema.ts`.
 
-- **Collection server** (skaterpain.com): "Your contribution is stored without your name or email, linked to a random id kept in this browser so only you can change or delete it from here. The site owner can read it. Measurements are rounded and dates are kept to the month."
-- **Elsewhere** (the claude.ai page, this device): "Your contribution is stored without your name or email, linked to an opaque account id so only you can change or delete it. The owner of this page can read it. Measurements are rounded and dates are kept to the month."
+Next to the button, two lines say what is shared and what never is. A "What’s shared, exactly" disclosure holds the rest, depending on where the entry goes, plus the exact JSON:
 
-Version 1 had only the second wording. If the wording changes, bump `CONSENT_VERSION` in `schema.ts`.
-
-On the collection server, the Contribute page also shows a short **Privacy** card: what is stored and by whom, that the IP address isn't kept, and how to withdraw. When Web Analytics is on, it adds that visits are counted anonymously by Cloudflare.
+- **Collection server** (skaterpain.com): the database is the site owner's on Cloudflare and only the owner reads it; there is no account, only a random id kept in this browser to see and delete your own entries; the IP address isn't stored.
+- **The claude.ai page**: entries are linked to an opaque account id and the page owner can read them.
+- **Everywhere**: foot length is rounded to 5 mm and width to 2 mm, dates are kept to the month, and entries can be deleted at any time. When Web Analytics is on, it adds that visits are counted anonymously by Cloudflare.
 
 ## Where it is stored
 

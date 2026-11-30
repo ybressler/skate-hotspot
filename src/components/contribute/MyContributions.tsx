@@ -56,7 +56,7 @@ function Entry({ entry, store, session, onChanged }: { entry: StoredSubmission; 
     <li className="contrib-entry">
       <div className="contrib-entry-head">
         <span className="contrib-entry-month">{monthLabel(s.createdMonth)}</span>
-        <span className="tag">
+        <span className="contrib-entry-count">
           {marks} mark{marks === 1 ? '' : 's'}
         </span>
       </div>
@@ -72,7 +72,7 @@ function Entry({ entry, store, session, onChanged }: { entry: StoredSubmission; 
         })}
       </ul>
       {s.outcomes.length > 0 && mode !== 'outcomes' && (
-        <p className="note">
+        <p className="contrib-quiet">
           {s.outcomes.length} outcome{s.outcomes.length === 1 ? '' : 's'} recorded
         </p>
       )}
@@ -80,7 +80,7 @@ function Entry({ entry, store, session, onChanged }: { entry: StoredSubmission; 
       {mode === 'outcomes' && (
         <div className="contrib-entry-edit">
           {rows.length === 0 ? (
-            <p className="note">No changes logged yet. Use “I’ve made this change” on the Fit bench, then come back.</p>
+            <p className="contrib-quiet">No changes logged yet. Use “I’ve made this change” on the Fit bench, then come back.</p>
           ) : (
             rows.map((r) => (
               <OutcomeChips
@@ -138,7 +138,7 @@ function Entry({ entry, store, session, onChanged }: { entry: StoredSubmission; 
 
       {mode === 'confirm-delete' && (
         <div className="contrib-confirm" role="group" aria-label="Confirm delete">
-          <p className="note">Delete this contribution for good?</p>
+          <p className="contrib-quiet">Delete this contribution for good?</p>
           <div className="contrib-actions">
             <button type="button" className="btn btn-quiet" onClick={() => setMode('view')} disabled={busy}>
               Keep it

@@ -1,20 +1,21 @@
-/* Contribute view. Builds on the global tokens and shared classes in app.css. */
+/* Contribute view: one reading column of numbered steps divided by hairlines. Builds on the tokens and shared classes in app.css. */
 
 .contrib {
-  display: grid;
-  gap: var(--space-5);
-  padding-block: var(--space-2) var(--space-6);
+  max-width: 46rem;
+  margin-inline: auto;
+  padding-block: var(--space-4) var(--space-7);
 }
 
 .contrib-head {
   display: grid;
   gap: var(--space-2);
+  padding-block-end: var(--space-5);
 }
 .contrib-title {
   font-family: var(--font-display);
   font-stretch: 112%;
   font-weight: 800;
-  font-size: clamp(var(--step-3), 1.4rem + 1.2vw, var(--step-4));
+  font-size: clamp(var(--step-3), 1.3rem + 1.2vw, var(--step-4));
   line-height: 1.05;
   letter-spacing: -0.01em;
 }
@@ -22,86 +23,92 @@
   font-size: var(--step-1);
   color: var(--text-2);
   line-height: 1.5;
-  max-width: 64ch;
+  max-width: 52ch;
 }
-.contrib-status {
+
+.contrib-step {
+  border-top: 1px solid var(--line-strong);
+  padding-block: var(--space-5);
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.contrib-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-family: var(--font-display);
+  font-stretch: 112%;
+  font-weight: 750;
+  font-size: var(--step-1);
+  line-height: 1.25;
+}
+.contrib-n {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  font-family: var(--font-data);
+  font-stretch: 100%;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--text);
+}
+.contrib-quiet {
+  font-size: var(--step--1);
+  color: var(--text-2);
+  line-height: 1.5;
+  max-width: 62ch;
+}
+
+/* 1 Where it hurts */
+.contrib-where {
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.contrib-where-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-4);
 }
-
-.contrib-grid {
-  display: grid;
-  gap: var(--space-4);
-  align-items: start;
-}
-@media (min-width: 1000px) {
-  .contrib-grid {
-    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
-  }
-  .contrib-collected {
-    grid-column: 1 / -1;
-  }
-}
-.contrib-main,
-.contrib-side {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.contrib-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  padding: var(--space-4);
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-}
-.contrib-card > .h-section {
-  margin-top: 0;
-}
-
-/* Where it hurts */
-.contrib-feet {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-3);
-}
-.contrib-foot {
-  background: var(--panel-2);
-  border-radius: var(--r-2);
-  padding: var(--space-3);
-  display: grid;
-  gap: var(--space-2);
-  align-content: start;
-}
-.contrib-foot-name {
-  font-size: var(--step--2);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.contrib-where dt {
+  flex: 0 0 7rem;
+  font-size: var(--step--1);
   font-weight: 700;
   color: var(--text-2);
+  line-height: 1.6;
+}
+.contrib-where dd {
+  margin: 0;
+  flex: 1 1 18rem;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
 }
 .contrib-marks {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 6px;
-  font-size: var(--step--1);
+  gap: 2px;
+  font-size: var(--step-0);
   font-weight: 600;
 }
 .contrib-marks li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px var(--space-2);
+  gap: 2px var(--space-2);
 }
 .contrib-mark-meta {
   font-weight: 400;
   color: var(--text-2);
+  font-size: var(--step--1);
 }
 .contrib-sev {
   width: 9px;
@@ -117,8 +124,17 @@
 .contrib-sev[data-sev='3'] {
   background: var(--heat-3);
 }
+.contrib-likely {
+  font-size: var(--step--1);
+  color: var(--text-2);
+}
+.contrib-edit {
+  justify-self: start;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
 
-/* Why */
+/* 2 Why */
 .contrib-textarea {
   width: 100%;
   border: 1px solid var(--line-strong);
@@ -147,70 +163,101 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Outcomes */
+/* 3 Outcomes */
 .contrib-outcomes {
   display: grid;
   gap: var(--space-4);
 }
 
-/* Consent */
-.contrib-checks {
-  display: grid;
-  gap: var(--space-2);
-}
-.contrib-check {
+/* 4 Share */
+.contrib-consent {
   display: flex;
   gap: var(--space-3);
   align-items: flex-start;
   font-size: var(--step-0);
+  line-height: 1.45;
   cursor: pointer;
-  min-height: 32px;
+  max-width: 60ch;
 }
-.contrib-check input {
+.contrib-consent input {
   width: 20px;
   height: 20px;
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   accent-color: var(--cobalt);
   flex: none;
 }
-.contrib-submit {
+.contrib-send {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-5);
+}
+.contrib-send .btn {
+  flex: none;
+}
+.contrib-shared {
+  flex: 1 1 18rem;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: var(--step--1);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.contrib-shared b {
+  color: var(--text);
+  font-weight: 600;
+}
+.contrib-live:empty {
+  /* Kept in the page so announcements work, without adding a gap while empty. */
+  margin-block-start: calc(var(--space-4) * -1);
 }
 .contrib-ref {
   font-family: var(--font-data);
   font-size: var(--step--1);
+  overflow-wrap: anywhere;
 }
-
-/* What gets shared */
+.contrib-details {
+  margin-top: var(--space-1);
+}
+.contrib-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--step--1);
+  color: var(--cobalt-ink);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.contrib-details-body {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  color: var(--text);
+}
 .contrib-facts {
   margin: 0;
   padding-left: 1.2em;
   display: grid;
   gap: 4px;
   font-size: var(--step--1);
-  line-height: 1.45;
+  line-height: 1.5;
+  max-width: 62ch;
 }
-.contrib-json > summary {
-  cursor: pointer;
-  font-weight: 600;
+.contrib-json-label {
   font-size: var(--step--1);
-  min-height: 32px;
-  display: flex;
-  align-items: center;
+  font-weight: 600;
 }
-.contrib-json pre {
-  margin: var(--space-2) 0 0;
+.contrib-json {
+  margin: 0;
   max-height: 360px;
   overflow: auto;
-  background: var(--panel-2);
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-2);
   padding: var(--space-3);
   font-family: var(--font-data);
-  font-size: 11px;
+  font-size: var(--step--2);
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -221,23 +268,30 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-2);
 }
 .contrib-entry {
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-  padding: var(--space-3);
+  padding-block: var(--space-3);
   display: grid;
   gap: var(--space-2);
 }
+.contrib-entry + .contrib-entry {
+  border-top: 1px solid var(--line);
+}
+.contrib-entry:first-child {
+  padding-top: 0;
+}
 .contrib-entry-head {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
 }
 .contrib-entry-month {
   font-weight: 700;
+}
+.contrib-entry-count {
+  font-size: var(--step--1);
+  color: var(--text-2);
 }
 .contrib-entry-findings {
   list-style: none;
@@ -269,8 +323,9 @@
   align-items: flex-end;
   gap: var(--space-3);
 }
-.contrib-collected-head .h-section {
-  margin-top: 2px;
+.contrib-collected-title {
+  display: grid;
+  gap: var(--space-1);
 }
 .contrib-stats {
   margin: 0;

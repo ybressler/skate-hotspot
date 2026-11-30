@@ -26,13 +26,17 @@ export function CollectedData({ store, entries, error, onReload }: { store: Cont
   }
 
   return (
-    <section className="contrib-card contrib-collected" aria-labelledby="collected-h">
+    <section className="contrib-step contrib-collected" aria-labelledby="collected-h">
       <div className="contrib-collected-head">
-        <div>
-          <p className="eyebrow">{store.kind === 'local' ? 'This device' : 'Owner and editors only'}</p>
-          <h2 className="h-section" id="collected-h">
+        <div className="contrib-collected-title">
+          <h2 className="contrib-h" id="collected-h">
             Collected data
           </h2>
+          <p className="contrib-quiet">
+            {store.kind === 'local'
+              ? 'Everything saved in this browser.'
+              : 'Only the page owner and editors see this. Claude can also read it back and analyse it on request.'}
+          </p>
         </div>
         <div className="contrib-actions">
           <button type="button" className="btn btn-quiet" onClick={onReload}>
@@ -120,11 +124,6 @@ export function CollectedData({ store, entries, error, onReload }: { store: Cont
               </div>
             </>
           )}
-          <p className="fineprint">
-            {store.kind === 'artifact-db'
-              ? 'Claude can also read this data back and analyse it on request, for example to check which findings the outcomes support.'
-              : 'These are the contributions saved in this browser.'}
-          </p>
         </>
       )}
     </section>

@@ -20,8 +20,6 @@ import { MyContributions } from './MyContributions'
 import { OutcomeChips } from './OutcomeChips'
 import './contribute.css'
 
-const NO_CONSENT = { shareAnonymously: false, ageOver16: false, notMedical: false }
-
 /** The public build counts visits with Cloudflare Web Analytics when it has a site token. */
 const COUNTS_VISITS = /^[0-9a-f]{32}$/.test(String(import.meta.env.VITE_CF_BEACON_TOKEN ?? ''))
 
@@ -36,7 +34,8 @@ export default function ContributeView({ session }: { session: SessionState }) {
   const [causes, setCauses] = useState<Cause[]>([])
   const [note, setNote] = useState('')
   const [outcomes, setOutcomes] = useState<Record<string, OutcomeResult>>({})
-  const [consent, setConsent] = useState(NO_CONSENT)
+  // One box covers all three conditions recorded in the submission's consent.
+  const [consented, setConsented] = useState(false)
   const [submit, setSubmit] = useState<SubmitState>({ kind: 'idle' })
 
   const [mine, setMine] = useState<StoredSubmission[] | null>(null)
@@ -85,26 +84,26 @@ export default function ContributeView({ session }: { session: SessionState }) {
   }, [store])
 
   const preview = useMemo(
-    () => buildSubmission(session, { causes, note, outcomes, consent, now }),
-    [session, causes, note, outcomes, consent, now],
+    () =>
+      buildSubmission(session, {
+        causes,
+        note,
+        outcomes,
+        consent: { shareAnonymously: consented, ageOver16: consented, notMedical: consented },
+        now,
+      }),
+    [session, causes, note, outcomes, consented, now],
   )
   const checked = useMemo(() => validateSubmission(preview), [preview])
   const scrubbed = useMemo(() => scrubNote(note.trim()), [note])
 
   const markCount = session.feet.L.marks.length + session.feet.R.marks.length
-  const consented = consent.shareAnonymously && consent.ageOver16 && consent.notMedical
-  const blocker = !markCount
-    ? 'Mark at least one spot on the Fit bench first.'
-    : store?.readOnlyReason
-      ? store.readOnlyReason
-      : !consented
-        ? 'Tick the three boxes above to share.'
-        : !checked.ok
-          ? `Something in your fitting can’t be shared yet: ${checked.errors[0]}`
-          : undefined
+  // Not a blocker message: the button sits right under the box, so its disabled state says enough.
+  const problem = store?.readOnlyReason ?? (markCount && consented && !checked.ok ? `Something in your fitting can’t be shared yet: ${checked.errors[0]}` : undefined)
+  const canShare = !!store && markCount > 0 && consented && !store.readOnlyReason && checked.ok
 
   const onSubmit = async () => {
-    if (!store || blocker || !checked.ok) return
+    if (!store || !canShare || !checked.ok) return
     setSubmit({ kind: 'saving' })
     try {
       const { id } = await store.submit(checked.value)
@@ -112,7 +111,7 @@ export default function ContributeView({ session }: { session: SessionState }) {
       setCauses([])
       setNote('')
       setOutcomes({})
-      setConsent(NO_CONSENT)
+      setConsented(false)
       loadMine(store)
       loadAll(store)
     } catch (e) {
@@ -121,258 +120,222 @@ export default function ContributeView({ session }: { session: SessionState }) {
   }
 
   const log = session.log ?? []
+  const showMine = !!store && (!!mineError || !!mine?.length)
 
   return (
     <div className="contrib">
       <header className="contrib-head">
-        <p className="eyebrow">Contribute</p>
-        <h1 className="contrib-title">Share where it hurts, and why</h1>
-        <p className="contrib-lede">
-          Every rule in the fix plan comes from manufacturers, coaches and boot fitters. None of it has been checked against how
-          real skaters’ pain responds. Your marks, your guess at the cause, and above all whether a change helped, are what can
-          test those rules and tune their weights.
-        </p>
-        <div className="contrib-status">
-          {store ? (
-            <span className={`pill ${store.kind === 'local' ? 'pill-warn' : 'pill-ok'}`}>{store.label}</span>
-          ) : (
-            <span className="pill pill-warn">{slow ? 'Still connecting. You can fill in the form meanwhile.' : 'Connecting…'}</span>
-          )}
-        </div>
+        <h1 className="contrib-title">Share where it hurts</h1>
+        <p className="contrib-lede">Your marks, your guess at the cause and whether a change helped show which fixes actually work.</p>
       </header>
 
-      <div className="contrib-grid">
-        <div className="contrib-main">
-          <section className="contrib-card" aria-labelledby="c-where">
-            <h2 className="h-section" id="c-where">
-              Where it hurts
-            </h2>
-            {markCount === 0 ? (
-              <div className="empty">
-                <h3 className="empty-title">No pain marked yet</h3>
-                <p>Mark at least one spot on the Fit bench first. Your marks and answers there are what gets shared.</p>
-              </div>
-            ) : (
-              <>
-                <div className="contrib-feet">
-                  {(['L', 'R'] as const).map((side) => {
-                    const marks = session.feet[side].marks
-                    const top = preview.feet[side].diagnosis.topFindings[0]
-                    return (
-                      <div key={side} className="contrib-foot">
-                        <p className="contrib-foot-name">{sideName(side)} skate</p>
-                        {marks.length === 0 ? (
-                          <p className="note">No marks</p>
-                        ) : (
-                          <>
-                            <ul className="contrib-marks">
-                              {marks.map((m) => (
-                                <li key={m.id}>
-                                  <span className="contrib-sev" data-sev={m.severity} aria-hidden="true" />
-                                  {ZONE_BY_ID[m.zone].name}
-                                  <span className="contrib-mark-meta">
-                                    {SENSATION_LABEL[m.sensation]} · {m.severity}/3
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                            <p className="note">Most likely: {top ? findingTitle(top.id) : 'nothing stands out yet'}</p>
-                          </>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-                <p className="fineprint">If something here is wrong, fix it on the Fit bench. This page shares exactly what the bench shows.</p>
-              </>
-            )}
-          </section>
+      <section className="contrib-step" aria-labelledby="c-where">
+        <Heading n={1} id="c-where">
+          Where it hurts
+        </Heading>
+        {markCount === 0 ? (
+          <p className="contrib-quiet">
+            No spots marked yet. <a href="#bench">Mark where it hurts on the Fit bench</a> first.
+          </p>
+        ) : (
+          <>
+            <dl className="contrib-where">
+              {(['L', 'R'] as const).map((side) => {
+                const marks = session.feet[side].marks
+                const top = preview.feet[side].diagnosis.topFindings[0]
+                return (
+                  <div key={side} className="contrib-where-row">
+                    <dt>{sideName(side)} skate</dt>
+                    <dd>
+                      {marks.length === 0 ? (
+                        <span className="contrib-quiet">No marks</span>
+                      ) : (
+                        <>
+                          <ul className="contrib-marks">
+                            {marks.map((m) => (
+                              <li key={m.id}>
+                                <span className="contrib-sev" data-sev={m.severity} aria-hidden="true" />
+                                {ZONE_BY_ID[m.zone].name}
+                                <span className="contrib-mark-meta">
+                                  {SENSATION_LABEL[m.sensation]}, {m.severity} of 3
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="contrib-likely">Most likely: {top ? findingTitle(top.id) : 'nothing stands out yet'}</p>
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                )
+              })}
+            </dl>
+            <a className="contrib-edit" href="#bench">
+              Edit on the Fit bench
+            </a>
+          </>
+        )}
+      </section>
 
-          <section className="contrib-card" aria-labelledby="c-why">
-            <h2 className="h-section" id="c-why">
-              Why do you think it hurts?
-            </h2>
-            <div className="q">
-              <span className="q-label" id="c-causes">
-                Your best guess
-              </span>
-              <span className="q-help">Pick any that apply. It’s fine to disagree with the fix plan.</span>
-              <div className="chips" role="group" aria-labelledby="c-causes">
-                {CAUSES.map((c) => {
-                  const on = causes.includes(c)
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-pressed={on}
-                      className={`chip${on ? ' is-on' : ''}`}
-                      onClick={() => setCauses((cs) => (on ? cs.filter((x) => x !== c) : [...cs, c]))}
-                    >
-                      {CAUSE_LABEL[c]}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="q">
-              <label className="q-label" htmlFor="c-note">
-                In your own words <span className="q-context">· optional</span>
-              </label>
-              <span className="q-help" id="c-note-help">
-                What you think is going on, what you’ve tried, how long it lasts. Don’t include your name or contact details.
-              </span>
-              <textarea
-                id="c-note"
-                className="contrib-textarea"
-                maxLength={NOTE_MAX}
-                rows={4}
-                value={note}
-                aria-describedby="c-note-help c-note-count"
-                onChange={(e) => setNote(e.target.value)}
-              />
-              <div className="contrib-note-foot">
-                <span id="c-note-count" className="contrib-count">
-                  {note.length}/{NOTE_MAX}
-                </span>
-                {scrubbed.removed > 0 && (
-                  <span className="note note-warn">
-                    {scrubbed.removed === 1 ? 'One contact detail' : `${scrubbed.removed} contact details`} will be replaced with
-                    “[removed]” before sharing.
-                  </span>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="contrib-card" aria-labelledby="c-outcomes">
-            <h2 className="h-section" id="c-outcomes">
-              Did the changes help?
-            </h2>
-            {log.length === 0 ? (
-              <p className="note">
-                You haven’t logged any changes yet. After you use “I’ve made this change” on the Fit bench and skate a couple of
-                sessions, you can add outcomes here or to a contribution you’ve already shared.
-              </p>
-            ) : (
-              <div className="contrib-outcomes">
-                {[...log].reverse().map((e) => {
-                  const key = outcomeKey(e)
-                  return (
-                    <OutcomeChips
-                      key={key}
-                      label={e.title}
-                      detail={`${sideName(e.side)} skate`}
-                      value={outcomes[key]}
-                      onChange={(v) =>
-                        setOutcomes((o) => {
-                          const next = { ...o }
-                          if (v) next[key] = v
-                          else delete next[key]
-                          return next
-                        })
-                      }
-                    />
-                  )
-                })}
-              </div>
-            )}
-          </section>
-
-          <section className="contrib-card" aria-labelledby="c-consent">
-            <h2 className="h-section" id="c-consent">
-              Share it
-            </h2>
-            <p className="note">
-              {store?.kind === 'http'
-                ? 'Your contribution is stored without your name or email, linked to a random id kept in this browser so only you can change or delete it from here. The site owner can read it. Measurements are rounded and dates are kept to the month.'
-                : 'Your contribution is stored without your name or email, linked to an opaque account id so only you can change or delete it. The owner of this page can read it. Measurements are rounded and dates are kept to the month.'}
-            </p>
-            <div className="contrib-checks">
-              <Check id="c-anon" checked={consent.shareAnonymously} onChange={(v) => setConsent((c) => ({ ...c, shareAnonymously: v }))}>
-                Share my marks and answers without my name or email
-              </Check>
-              <Check id="c-age" checked={consent.ageOver16} onChange={(v) => setConsent((c) => ({ ...c, ageOver16: v }))}>
-                I’m 16 or older
-              </Check>
-              <Check id="c-med" checked={consent.notMedical} onChange={(v) => setConsent((c) => ({ ...c, notMedical: v }))}>
-                I understand this is a fitting aid, not medical advice
-              </Check>
-            </div>
-            <div className="contrib-submit">
-              <button type="button" className="btn btn-primary" onClick={onSubmit} disabled={!store || !!blocker || submit.kind === 'saving'}>
-                {submit.kind === 'saving' ? 'Sharing…' : 'Share my contribution'}
-              </button>
-              {blocker && submit.kind !== 'done' && <span className="note">{blocker}</span>}
-            </div>
-            <div aria-live="polite">
-              {submit.kind === 'done' && (
-                <div className="callout callout-ok" role="status">
-                  <span>
-                    Saved. Thanks for contributing. Reference <span className="contrib-ref">{submit.id}</span>
-                  </span>
-                </div>
-              )}
-              {submit.kind === 'error' && (
-                <div className="callout callout-danger" role="alert">
-                  {submit.message}
-                </div>
-              )}
-            </div>
-          </section>
+      <section className="contrib-step" aria-labelledby="c-why">
+        <Heading n={2} id="c-why">
+          Why do you think it hurts?
+        </Heading>
+        <div className="q">
+          <span className="q-label" id="c-causes">
+            Your best guess
+          </span>
+          <span className="q-help">Pick any. It’s fine to disagree with the fix plan.</span>
+          <div className="chips" role="group" aria-labelledby="c-causes">
+            {CAUSES.map((c) => {
+              const on = causes.includes(c)
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={on}
+                  className={`chip${on ? ' is-on' : ''}`}
+                  onClick={() => setCauses((cs) => (on ? cs.filter((x) => x !== c) : [...cs, c]))}
+                >
+                  {CAUSE_LABEL[c]}
+                </button>
+              )
+            })}
+          </div>
         </div>
-
-        <aside className="contrib-side">
-          <section className="contrib-card" aria-labelledby="c-sent">
-            <h2 className="h-section" id="c-sent">
-              What gets shared
-            </h2>
-            <ul className="contrib-facts">
-              <li>Your pain marks: spot, feel, severity and timing</li>
-              <li>Boot size, setup answers and skate tests</li>
-              <li>Foot length and width, rounded to 5 mm and 2 mm</li>
-              <li>The fix plan’s findings and the rule version</li>
-              <li>Your guess at the cause, your note, and outcomes</li>
-            </ul>
-            <p className="note">Never: your name, email, exact dates, location or device.</p>
-            <details className="contrib-json">
-              <summary>Exactly what gets sent</summary>
-              <pre>{JSON.stringify(checked.ok ? checked.value : preview, null, 2)}</pre>
-            </details>
-          </section>
-
-          {(store?.kind === 'http' || COUNTS_VISITS) && (
-            <section className="contrib-card" aria-labelledby="c-privacy">
-              <h2 className="h-section" id="c-privacy">
-                Privacy
-              </h2>
-              <ul className="contrib-facts">
-                {store?.kind === 'http' && (
-                  <>
-                    <li>Contributions go to a database the site owner runs on Cloudflare, and only the owner reads them.</li>
-                    <li>No account, name or email. This browser keeps a random id so you can see and delete your own entries.</li>
-                    <li>Your IP address isn’t stored. It is only used, scrambled with a key that changes daily, to slow down floods.</li>
-                    <li>To withdraw an entry, delete it in the list below. Clearing this site’s data loses the link to your entries.</li>
-                  </>
-                )}
-                {COUNTS_VISITS && <li>Visits are counted anonymously by Cloudflare Web Analytics, with no cookies and no personal data.</li>}
-              </ul>
-            </section>
-          )}
-
-          <section className="contrib-card" aria-labelledby="c-mine">
-            <h2 className="h-section" id="c-mine">
-              Your contributions
-            </h2>
-            {store ? (
-              <MyContributions store={store} session={session} entries={mine} error={mineError} onChanged={() => loadMine(store)} />
-            ) : (
-              <p className="note">Connecting…</p>
+        <div className="q">
+          <label className="q-label" htmlFor="c-note">
+            In your own words <span className="q-context">· optional</span>
+          </label>
+          <span className="q-help" id="c-note-help">
+            What’s going on, what you’ve tried, how long it lasts. Leave out names and contact details.
+          </span>
+          <textarea
+            id="c-note"
+            className="contrib-textarea"
+            maxLength={NOTE_MAX}
+            rows={4}
+            value={note}
+            aria-describedby="c-note-help c-note-count"
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <div className="contrib-note-foot">
+            <span id="c-note-count" className="contrib-count">
+              {note.length}/{NOTE_MAX}
+            </span>
+            {scrubbed.removed > 0 && (
+              <span className="note note-warn">
+                {scrubbed.removed === 1 ? 'One contact detail' : `${scrubbed.removed} contact details`} will be replaced with
+                “[removed]” before sharing.
+              </span>
             )}
-          </section>
-        </aside>
+          </div>
+        </div>
+      </section>
 
-        {store?.canReadAll && <CollectedData store={store} entries={all} error={allError} onReload={() => loadAll(store)} />}
-      </div>
+      <section className="contrib-step" aria-labelledby="c-outcomes">
+        <Heading n={3} id="c-outcomes">
+          Did the changes help?
+        </Heading>
+        {log.length === 0 ? (
+          <p className="contrib-quiet">No changes logged yet. Use “I’ve made this change” on the Fit bench, skate a couple of sessions, then come back to say how it went.</p>
+        ) : (
+          <div className="contrib-outcomes">
+            {[...log].reverse().map((e) => {
+              const key = outcomeKey(e)
+              return (
+                <OutcomeChips
+                  key={key}
+                  label={e.title}
+                  detail={`${sideName(e.side)} skate`}
+                  value={outcomes[key]}
+                  onChange={(v) =>
+                    setOutcomes((o) => {
+                      const next = { ...o }
+                      if (v) next[key] = v
+                      else delete next[key]
+                      return next
+                    })
+                  }
+                />
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="contrib-step" aria-labelledby="c-share">
+        <Heading n={4} id="c-share">
+          Share
+        </Heading>
+        <label className="contrib-consent" htmlFor="c-consent">
+          <input id="c-consent" type="checkbox" checked={consented} onChange={(e) => setConsented(e.target.checked)} />
+          <span>Share this without my name or email. I’m 16 or older and understand this is a fitting aid, not medical advice.</span>
+        </label>
+        <div className="contrib-send">
+          <button type="button" className="btn btn-primary" onClick={onSubmit} disabled={!canShare || submit.kind === 'saving'}>
+            {submit.kind === 'saving' ? 'Sharing…' : 'Share my contribution'}
+          </button>
+          <div className="contrib-shared">
+            <p>
+              <b>Shared:</b> your marks, skate setup and answers, foot size, the fix plan’s findings and what you add here.
+            </p>
+            <p>
+              <b>Never:</b> your name, email, exact dates, location or device.
+            </p>
+            <details className="contrib-details">
+              <summary>What’s shared, exactly</summary>
+              <div className="contrib-details-body">
+                <ul className="contrib-facts">
+                  {store?.kind === 'http' && (
+                    <>
+                      <li>Contributions go to a database the site owner runs on Cloudflare. Only the owner reads them.</li>
+                      <li>There’s no account. This browser keeps a random id so you can see and delete your own entries; clearing this site’s data loses that link.</li>
+                      <li>Your IP address isn’t stored. A scrambled version that changes daily is used only to slow down floods.</li>
+                    </>
+                  )}
+                  {store?.kind === 'artifact-db' && (
+                    <li>Contributions are saved to this page’s database, linked to an opaque account id so only you can change or delete them. The page owner can read them.</li>
+                  )}
+                  <li>Foot length is rounded to 5 mm and width to 2 mm. Dates are kept to the month.</li>
+                  {store?.kind !== 'local' && <li>Delete an entry at any time under Your contributions.</li>}
+                  {COUNTS_VISITS && <li>Visits are counted anonymously by Cloudflare Web Analytics, without cookies.</li>}
+                </ul>
+                <p className="contrib-json-label">The data that will be sent:</p>
+                <pre className="contrib-json">{JSON.stringify(checked.ok ? checked.value : preview, null, 2)}</pre>
+              </div>
+            </details>
+          </div>
+        </div>
+        {!store && <p className="contrib-quiet">{slow ? 'Still connecting. You can fill in the form meanwhile.' : 'Connecting…'}</p>}
+        {store?.kind === 'local' && <p className="contrib-quiet">This copy of the site isn’t connected to a server, so contributions stay in this browser.</p>}
+        {problem && <p className="note note-warn">{problem}</p>}
+        <div className="contrib-live" aria-live="polite">
+          {submit.kind === 'done' && (
+            <div className="callout callout-ok" role="status">
+              <span>
+                Shared. Thanks for contributing. Reference <span className="contrib-ref">{submit.id}</span>
+              </span>
+            </div>
+          )}
+          {submit.kind === 'error' && (
+            <div className="callout callout-danger" role="alert">
+              {submit.message}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {showMine && store && (
+        <section className="contrib-step" aria-labelledby="c-mine">
+          <h2 className="contrib-h" id="c-mine">
+            Your contributions
+          </h2>
+          <MyContributions store={store} session={session} entries={mine} error={mineError} onChanged={() => loadMine(store)} />
+        </section>
+      )}
+
+      {store?.canReadAll && <CollectedData store={store} entries={all} error={allError} onReload={() => loadAll(store)} />}
     </div>
   )
 }
@@ -385,11 +348,14 @@ function allMessage(e: unknown) {
   return e instanceof StoreError ? e.message : 'The collected data couldn’t be loaded. Try again in a moment.'
 }
 
-function Check({ id, checked, onChange, children }: { id: string; checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+/** A numbered step heading. The number is decoration; the heading's name is its text. */
+function Heading({ n, id, children }: { n: number; id: string; children: React.ReactNode }) {
   return (
-    <label className="contrib-check" htmlFor={id}>
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>{children}</span>
-    </label>
+    <h2 className="contrib-h" id={id}>
+      <span className="contrib-n" aria-hidden="true">
+        {n}
+      </span>
+      {children}
+    </h2>
   )
 }
