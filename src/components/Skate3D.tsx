@@ -285,7 +285,7 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
           for (const g of skate.geoms) g.dispose()
         }
         const geoms: { dispose(): void }[] = []
-        const { group } = buildSkate(geo, s, sm.mats, (...d) => geoms.push(...d))
+        const { group } = buildSkate(geo, s, sm.mats, (...d) => geoms.push(...d), lite)
         scene.add(group)
         skate = { group, geoms }
         side = s
@@ -394,5 +394,7 @@ function readColors() {
     frame: v('--m3-frame', '#3556d6'),
     wheel: v('--m3-wheel', '#e9eef2'),
     hub: v('--m3-hub', '#1b2129'),
+    upper: v('--m3-upper', '#e9ecf0'),
+    fabric: v('--m3-fabric', '#15181c'),
   }
 }

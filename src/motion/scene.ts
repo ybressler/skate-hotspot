@@ -17,6 +17,8 @@ export interface SceneColors {
   carbon: string
   frame: string
   wheel: string
+  upper: string
+  fabric: string
   hub: string
   heat: [string, string, string]
   cobalt: string
@@ -247,7 +249,7 @@ export class SkaterScene {
 
   private buildSkate(s: 1 | -1): SkateRig {
     const geo = this.geo
-    const { group, spokes } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d))
+    const { group, spokes } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d), this.lite)
     group.matrixAutoUpdate = false
     this.scene.add(group)
 

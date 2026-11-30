@@ -796,6 +796,8 @@ function readColors(): SceneColors {
     frame: v('--m3-frame'),
     wheel: v('--m3-wheel'),
     hub: v('--m3-hub'),
+    upper: v('--m3-upper'),
+    fabric: v('--m3-fabric'),
     heat: [v('--heat-1'), v('--heat-2'), v('--heat-3')],
     cobalt: v('--cobalt'),
   }
