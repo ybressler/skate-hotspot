@@ -1,0 +1,135 @@
+/* 3D marking view: the skate, with each spot as a real button laid over it. */
+.s3d {
+  position: relative;
+  height: clamp(300px, 42vw, 500px);
+  max-height: 56vh;
+  background:
+    radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--dw-paper) 70%, var(--ice-2)) 0%, var(--dw-paper) 70%);
+  overflow: hidden;
+}
+@media (max-width: 600px) {
+  .s3d {
+    height: 340px;
+  }
+}
+.s3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.s3d-canvas:active {
+  cursor: grabbing;
+}
+.s3d-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.s3d-spot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--text-2) 70%, transparent);
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.s3d-spot::before {
+  /* Larger invisible hit area around the visible ring. */
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+.s3d-spot::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+@media (pointer: coarse) {
+  .s3d-spot {
+    width: 30px;
+    height: 30px;
+  }
+  .s3d-spot::after {
+    inset: 11px;
+  }
+}
+.s3d-spot:hover,
+.s3d-spot:focus-visible {
+  border-style: solid;
+  border-color: var(--cobalt);
+  background: color-mix(in srgb, var(--cobalt-wash) 85%, transparent);
+  box-shadow: none;
+}
+.s3d-spot:hover::after,
+.s3d-spot:focus-visible::after {
+  background: var(--cobalt);
+}
+.s3d-spot.is-marked {
+  border: 2px solid var(--dw-paper);
+  background: var(--heat-2);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--heat-2) 28%, transparent), 0 0 22px color-mix(in srgb, var(--heat-2) 60%, transparent);
+}
+.s3d-spot.is-marked::after {
+  display: none;
+}
+.s3d-spot.is-marked[data-sev='1'] {
+  background: var(--heat-1);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--heat-1) 28%, transparent), 0 0 20px color-mix(in srgb, var(--heat-1) 55%, transparent);
+}
+.s3d-spot.is-marked[data-sev='3'] {
+  background: var(--heat-3);
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--heat-3) 30%, transparent), 0 0 26px color-mix(in srgb, var(--heat-3) 65%, transparent);
+}
+.s3d-spot.is-marked[data-feel='numb'] {
+  background: var(--dw-paper);
+  border: 2.5px dashed var(--numb);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--numb) 50%, transparent);
+}
+.s3d-spot.is-selected {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 4px;
+  animation: s3d-pulse 1.6s ease-in-out infinite;
+}
+@keyframes s3d-pulse {
+  50% {
+    outline-offset: 7px;
+  }
+}
+.s3d-hint {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-2);
+  font-size: var(--step--2);
+  color: var(--text-3);
+  pointer-events: none;
+}
+.s3d-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-2);
+}
+.sheet-mode {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: 3px;
+}

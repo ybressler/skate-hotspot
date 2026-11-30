@@ -14,7 +14,8 @@ test('sections open from the header and from links', async ({ app, page }) => {
 test('the motion lab renders and follows the chosen form', async ({ app, page }) => {
   await app.open('#motion')
   // The 3D chunk is large and headless WebGL is software-rendered, so allow it time.
-  await expect(page.locator('canvas').or(page.getByText('needs WebGL'))).toBeVisible({ timeout: 15_000 })
+  const stage = page.getByRole('region', { name: '3D skater' })
+  await expect(stage.locator('canvas').or(stage.getByText('needs WebGL'))).toBeVisible({ timeout: 15_000 })
   await page.getByRole('radio', { name: /^Pushing off the toes/ }).click()
   await expect(page.getByText('The push goes backward')).toBeVisible()
   // Reduced motion starts paused; play and pause toggle.

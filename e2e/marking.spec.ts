@@ -52,7 +52,7 @@ test.describe('marking spots', () => {
     await expect(spot).toBeInViewport()
     const b = (await spot.boundingBox())!
     const hit = await page.evaluate(
-      ([x, y]) => document.elementFromPoint(x, y)?.closest('[role="button"]')?.getAttribute('aria-label') ?? '',
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('button, [role="button"]')?.getAttribute('aria-label') ?? '',
       [b.x + b.width / 2, b.y + b.height / 2],
     )
     expect(hit).toMatch(/^Big-toe joint/)

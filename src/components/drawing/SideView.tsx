@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { f, smoothClosedPath, smoothOpenPath, type Pt } from '../../domain/geometry'
 import { URBAN_CUFF_RISE_MM, type SkateModel } from '../../domain/model'
+import { frameOutline } from '../../domain/frameShape'
 import type { PainMark, ZoneId } from '../../domain/types'
 import { Defs, Label, Paper, ScaleBar } from './common'
 import { Markers } from './Markers'
@@ -165,10 +166,27 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
             <circle cx={f(w.u)} cy={f(Y(axleH))} r={f(r * 0.6)} fill="none" stroke="var(--dw-wheel)" strokeWidth={0.5} opacity={0.55} />
           </g>
         ))}
-        <path d={railPath(layout.frameStartU, layout.frameEndU, frameTop, axleH - 11, layout.wheels.map((w) => w.u))} fill="var(--dw-frame-fill)" fillRule="evenodd" stroke="var(--dw-frame)" strokeWidth={0.9} />
-        {layout.wheels.map((w) => (
-          <circle key={w.u} cx={f(w.u)} cy={f(Y(axleH))} r={4.2} fill="var(--dw-paper)" stroke="var(--dw-frame)" strokeWidth={0.9} />
-        ))}
+        {(() => {
+          // Ground-up frame outline, flipped into the drawing's h axis.
+          const fo = frameOutline(
+            layout.wheels.map((w) => w.u),
+            r,
+            frameTop - groundH,
+          )
+          const toPath = (pts: readonly (readonly [number, number])[]) =>
+            pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f(X(x))},${f(Y(groundH + y))}`).join('') + 'Z'
+          return (
+            <>
+              <path d={toPath(fo.outer) + fo.holes.map(toPath).join('')} fill="var(--dw-frame-fill)" fillRule="evenodd" stroke="var(--dw-frame)" strokeWidth={0.9} strokeLinejoin="round" />
+              {fo.axles.map(([x, y]) => (
+                <g key={x}>
+                  <circle cx={f(X(x))} cy={f(Y(groundH + y))} r={f(fo.boss * 0.78)} fill="var(--dw-frame-fill)" stroke="var(--dw-frame)" strokeWidth={0.7} />
+                  <path d={hexPath(X(x), Y(groundH + y), fo.boss * 0.42)} fill="var(--dw-paper)" stroke="var(--dw-frame)" strokeWidth={0.7} />
+                </g>
+              ))}
+            </>
+          )
+        })()}
         {[layout.rearMountU, layout.frontMountU].map((u) => (
           <rect key={u} x={u - 10} y={Y(-6.5)} width={20} height={4} rx={1} fill="var(--dw-frame)" />
         ))}
@@ -311,19 +329,14 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
   )
 }
 
-/** Side rail of the frame with a window between each pair of axles. */
-function railPath(u0: number, u1: number, top: number, bottom: number, axles: number[]): string {
-  const Y = (h: number) => -h
-  const rr = 7
-  let d = `M${f(u0 + rr)},${f(Y(top))}H${f(u1 - rr)}Q${f(u1)},${f(Y(top))} ${f(u1)},${f(Y(top) + rr)}V${f(Y(bottom) - rr)}Q${f(u1)},${f(Y(bottom))} ${f(u1 - rr)},${f(Y(bottom))}H${f(u0 + rr)}Q${f(u0)},${f(Y(bottom))} ${f(u0)},${f(Y(bottom) - rr)}V${f(Y(top) + rr)}Q${f(u0)},${f(Y(top))} ${f(u0 + rr)},${f(Y(top))}Z`
-  for (let i = 0; i < axles.length - 1; i++) {
-    const a = axles[i] + 14
-    const b = axles[i + 1] - 14
-    const t = top - 6
-    const btm = bottom + 9
-    d += `M${f(a + 5)},${f(Y(t))}H${f(b - 5)}Q${f(b)},${f(Y(t))} ${f(b)},${f(Y(t) + 5)}V${f(Y(btm) - 5)}Q${f(b)},${f(Y(btm))} ${f(b - 5)},${f(Y(btm))}H${f(a + 5)}Q${f(a)},${f(Y(btm))} ${f(a)},${f(Y(btm) - 5)}V${f(Y(t) + 5)}Q${f(a)},${f(Y(t))} ${f(a + 5)},${f(Y(t))}Z`
-  }
-  return d
+/** Hexagonal axle-bolt head. */
+function hexPath(cx: number, cy: number, r: number): string {
+  return (
+    Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i + Math.PI / 6
+      return `${i ? 'L' : 'M'}${f(cx + r * Math.cos(a))},${f(cy + r * Math.sin(a))}`
+    }).join('') + 'Z'
+  )
 }
 
 /** Height of the shell's top line at a fraction of boot length (for placing eyelets). */

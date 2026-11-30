@@ -1,6 +1,6 @@
 # Skate Hotspot
 
-A fit-diagnosis tool for **Bont Eclipse** inline speed skates. Mark where your skate hurts on a to-scale drawing of the boot and frame, answer a few questions, and get a ranked, explained diagnosis with a concrete next change, such as "shift the front of the frame 1 mm toward the big toe" or "stretch the shell outward at the little-toe joint".
+A fit-diagnosis tool for **Bont inline speed skates** (Semi Race III, Eclipse, Slipstream, Vaypor VII) and **urban skates**. Mark where your skate hurts on a 3D skate you can turn, or on a to-scale technical drawing of the boot and frame, answer a few questions, and get a ranked, explained diagnosis with a concrete next change, such as "shift the front of the frame 1 mm toward the big toe" or "stretch the shell outward at the little-toe joint".
 
 The diagnosis is **deterministic**: a rules engine with no randomness and no AI at runtime. The same answers always give the same result, and every finding lists the evidence for and against it and the sources it rests on.
 
@@ -26,8 +26,8 @@ Design brief for Figma AI: [docs/figma-brief.md](docs/figma-brief.md).
 
 ### 1. Inputs
 
-- **Pain marks**, one per anatomical spot (18 spots, from the toe tips to the cuff rim). Each mark records what it feels like (pressure, sharp, numb, burning, rubbing, cramp), how bad it is (1–3), when it happens (standing, straights, corners, push-off), and how soon it starts. Ankle-bone marks also record whether the pain is below, on or above the bone.
-- **The skate**: Bont size, wheel setup, molding history, sessions in the boots, and the frame position at each mount in mm from Bont's baseline.
+- **Pain marks**, one per anatomical spot (18 spots, from the toe tips to the cuff rim), tapped on the 3D skate (`src/components/Skate3D.tsx`) or the 2D drawing. In 3D each spot is a real button laid over the model, so it stays keyboard- and screen-reader-accessible. The Top/Inside/Outside/Rear tabs move the camera, and spots appear from the same angles as in the drawing. Each mark records what it feels like (pressure, sharp, numb, burning, rubbing, cramp), how bad it is (1–3), when it happens (standing, straights, corners, push-off), and how soon it starts. Ankle-bone marks also record whether the pain is below, on or above the bone.
+- **The skate**: Bont speed boot or urban skates (`src/domain/equipment.ts`), size (Bont mm, Bont's older chart, or EU), wheel setup (4×110 or 3×125 for speed, 4×80 for urban), molding history, sessions in the boots, and the frame position at each mount in mm from Bont's baseline.
 - **Each foot**: length, width, arch, instep, known bumps, toe room, heel lift, and spots already stretched.
 - **Skate tests**: the relaxed-ankle stand, the one-foot glide, and wheel wear.
 - **Lacing, insole and socks**, and **technique** observations from a coach or video.
@@ -86,6 +86,22 @@ There are 29 hypotheses across sizing, shell, lacing, footbed, alignment and tec
   - an HTTP endpoint set by `VITE_COLLECT_URL`;
   - local-only storage.
 - An owner dashboard with JSON export.
+
+## Skates (`src/domain/equipment.ts`)
+
+Each boot profile sets the sizing system, the molding method and the frame mount, and every rule reads those from the profile.
+
+- **Molding method:**
+  - Eclipse: oven at 85 °C;
+  - Slipstream and Vaypor VII: heat gun only (Bont says never use an oven);
+  - Semi Race III: not moldable;
+  - urban: liner only.
+- **Frame mount:**
+  - Bont boots use a slider or mounting blocks;
+  - urban UFS mounts are fixed, so the fix is a cant shim instead of a frame move;
+  - urban 165 mm and Trinity X mounts can shift sideways.
+
+The frame drawing in 2D and 3D shares one arched, trussed rail profile (`src/domain/frameShape.ts`).
 
 ## Bont Eclipse facts used (`src/domain/bont.ts`)
 

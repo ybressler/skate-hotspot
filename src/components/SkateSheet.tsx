@@ -1,10 +1,30 @@
-import { useEffect, useRef, useSyncExternalStore, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useSyncExternalStore, useState, type ReactNode } from 'react'
 import type { SkateModel } from '../domain/model'
 import type { FootAnswers, FramePosition, PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES, ZONE_BY_ID, type ViewId } from '../domain/zones'
 import { PlanView } from './drawing/PlanView'
 import { RearView } from './drawing/RearView'
 import { SideView } from './drawing/SideView'
+
+// three.js is large, so the 3D view loads on demand; the drawing shows until it arrives.
+const Skate3D = lazy(() => import('./Skate3D'))
+
+type Mode = '3d' | 'drawing'
+const MODE_KEY = 'skate-hotspot/sheet-mode'
+function initialMode(): Mode {
+  try {
+    const saved = localStorage.getItem(MODE_KEY)
+    if (saved === '3d' || saved === 'drawing') return saved
+  } catch {
+    // Storage unavailable: fall through to the default.
+  }
+  try {
+    const c = document.createElement('canvas')
+    return c.getContext('webgl2') || c.getContext('webgl') ? '3d' : 'drawing'
+  } catch {
+    return 'drawing'
+  }
+}
 
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'plan', label: 'Top' },
@@ -31,6 +51,15 @@ interface Props {
 
 export function SkateSheet({ side, model, answers, proposed, marks, selected, onZone, onDeselect, editor, notice }: Props) {
   const [view, setView] = useState<ViewId>('plan')
+  const [mode, setModeState] = useState<Mode>(initialMode)
+  const setMode = (m: Mode) => {
+    setModeState(m)
+    try {
+      localStorage.setItem(MODE_KEY, m)
+    } catch {
+      // Remembering the choice is a convenience only.
+    }
+  }
   const [listOpen, setListOpen] = useState(false)
   const mainRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
@@ -88,6 +117,13 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
             </button>
           ))}
         </div>
+        <div className="sheet-mode" role="radiogroup" aria-label="Show as">
+          {(['3d', 'drawing'] as Mode[]).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} className={`tab${mode === m ? ' is-on' : ''}`} onClick={() => setMode(m)}>
+              {m === '3d' ? '3D' : 'Drawing'}
+            </button>
+          ))}
+        </div>
         <p className="sheet-hint">{selected ? 'Tap the spot again to remove it' : 'Tap a spot to mark it'}</p>
       </div>
 
@@ -98,10 +134,17 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
         role="tabpanel"
         aria-labelledby={`tab-${view}`}
         onClick={(e) => {
-          if (!(e.target as Element).closest('.dw-zone.is-interactive')) onDeselect()
+          // The 3D view handles its own background clicks (so orbit drags don't deselect).
+          if (mode === 'drawing' && !(e.target as Element).closest('.dw-zone.is-interactive')) onDeselect()
         }}
       >
-        {render(view, false)}
+        {mode === '3d' ? (
+          <Suspense fallback={render(view, false)}>
+            <Skate3D model={model} wheels={model.layout.setup} marks={marks} selected={selected} view={view} onZone={onZone} onDeselect={onDeselect} />
+          </Suspense>
+        ) : (
+          render(view, false)
+        )}
       </div>
 
       {(editor || notice) && (
@@ -116,7 +159,7 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
         </p>
       )}
 
-      <div className="thumbs" aria-label="Other views">
+      <div className="thumbs" aria-label="Other views" hidden={mode === '3d'}>
         {VIEWS.filter((v) => v.id !== view).map((v) => (
           <button key={v.id} type="button" className="thumb" onClick={() => setView(v.id)} aria-label={`Show ${v.label.toLowerCase()} view`}>
             {render(v.id, true)}

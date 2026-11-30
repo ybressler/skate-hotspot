@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { lastOutline } from '../domain/geometry'
 import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
 import { BODY, DEFAULT_GEO, type Geo, type Pose, type Vec3 } from './kinematics'
+import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal, type SkateMaterials } from './skateMesh'
 import type { ZoneLoad } from './load'
 
 export interface SceneColors {
@@ -30,87 +30,7 @@ export interface Anchor {
   visible: boolean
 }
 
-/** Boot dimensions (m), and where the boot sits on the frame. */
-const FOOT_L = 0.265
-const FOOT_W = 0.1
-const BOOT_CENTRE = 0.455 // fraction of length above the frame centre
 const SPEED = 4 // m/s, visual
-/** Urban cuffs rise about 5 cm higher than a low speed cuff. */
-const URBAN_CUFF_RISE = 0.055
-
-/** Spot positions on the boot: [u fraction of length, h metres above insole, v fraction of width (+ lateral)]. */
-const ZONE3D: Record<ZoneId, [number, number, number]> = {
-  'toe-tips': [0.99, 0.016, -0.1],
-  'toe-tops': [0.88, 0.034, 0],
-  met1: [0.73, 0.02, -0.53],
-  met5: [0.64, 0.018, 0.53],
-  ball: [0.7, -0.004, -0.05],
-  'met5-base': [0.45, 0.018, 0.47],
-  navicular: [0.37, 0.036, -0.45],
-  arch: [0.45, 0.004, -0.25],
-  instep: [0.45, 0.07, 0],
-  'med-malleolus': [0.19, 0.074, -0.43],
-  'lat-malleolus': [0.15, 0.062, 0.43],
-  'heel-back': [-0.035, 0.045, 0],
-  'heel-sides': [0.08, 0.028, -0.37],
-  'heel-bottom': [0.12, -0.004, 0],
-  achilles: [-0.02, 0.1, 0],
-  'cuff-front': [0.31, 0.1, 0],
-  'cuff-inner': [0.13, 0.118, -0.43],
-  'cuff-outer': [0.13, 0.118, 0.43],
-}
-
-/** Shell top height along the boot (fraction of length → metres above insole), from the 2D side profile. */
-const TOP: [number, number][] = [
-  [-0.05, 0.123],
-  [0.11, 0.117],
-  [0.19, 0.11],
-  [0.27, 0.104],
-  [0.325, 0.099],
-  [0.345, 0.092],
-  [0.38, 0.081],
-  [0.43, 0.071],
-  [0.5, 0.062],
-  [0.6, 0.053],
-  [0.7, 0.046],
-  [0.82, 0.04],
-  [0.92, 0.035],
-  [0.975, 0.03],
-  [1.05, 0.02],
-]
-
-/** Urban shells are taller at the cuff and a little fuller over the toes. */
-const TOP_URBAN: [number, number][] = [
-  [-0.05, 0.178],
-  [0.12, 0.178],
-  [0.26, 0.172],
-  [0.33, 0.15],
-  [0.37, 0.115],
-  [0.43, 0.085],
-  [0.5, 0.072],
-  [0.6, 0.062],
-  [0.7, 0.055],
-  [0.82, 0.049],
-  [0.92, 0.043],
-  [0.975, 0.036],
-  [1.05, 0.024],
-]
-
-function topAt(u: number, urban = false) {
-  const table = urban ? TOP_URBAN : TOP
-  for (let i = 0; i < table.length - 1; i++) {
-    const [u0, h0] = table[i]
-    const [u1, h1] = table[i + 1]
-    if (u >= u0 && u <= u1) return h0 + ((h1 - h0) * (u - u0)) / (u1 - u0)
-  }
-  return u < table[0][0] ? table[0][1] : table[table.length - 1][1]
-}
-
-export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THREE.Vector3 {
-  const [u, h, v] = ZONE3D[zone]
-  const rise = geo.kind === 'urban' && zone.startsWith('cuff') ? URBAN_CUFF_RISE : 0
-  return new THREE.Vector3(u * FOOT_L - BOOT_CENTRE * FOOT_L, geo.insoleY + h + rise, s * v * FOOT_W)
-}
 
 const v3 = (p: Vec3) => new THREE.Vector3(p[0], p[1], p[2])
 const UP = new THREE.Vector3(0, 1, 0)
@@ -133,7 +53,8 @@ export class SkaterScene {
   private disposables: { dispose(): void }[] = []
   private resizeObs: ResizeObserver
 
-  private mats!: Record<'body' | 'carbon' | 'plastic' | 'frame' | 'wheel' | 'hub' | 'joint', THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>
+  private mats!: Record<'body' | 'joint', THREE.MeshStandardMaterial>
+  private skateMats!: SkateMaterials
   private floorTex!: THREE.CanvasTexture
   private floorMat!: THREE.MeshStandardMaterial
   private hemi!: THREE.HemisphereLight
@@ -235,28 +156,14 @@ export class SkaterScene {
     scene.add(floor)
     this.track(floor.geometry, this.floorMat, this.floorTex)
 
-    const twill = makeTwillTexture()
-    twill.wrapS = twill.wrapT = THREE.RepeatWrapping
-    twill.repeat.set(140, 140)
-    this.track(twill)
-
     this.mats = {
       body: new THREE.MeshStandardMaterial({ color: colors.body, roughness: 0.78, metalness: 0 }),
       joint: new THREE.MeshStandardMaterial({ color: colors.body, roughness: 0.78, metalness: 0 }),
-      carbon: new THREE.MeshPhysicalMaterial({
-        color: colors.carbon,
-        roughness: 0.45,
-        metalness: 0.1,
-        clearcoat: 1,
-        clearcoatRoughness: 0.2,
-        map: twill,
-      }),
-      plastic: new THREE.MeshStandardMaterial({ color: colors.carbon, roughness: 0.55, metalness: 0 }),
-      frame: new THREE.MeshStandardMaterial({ color: colors.frame, roughness: 0.3, metalness: 0.7 }),
-      wheel: new THREE.MeshStandardMaterial({ color: colors.wheel, roughness: 0.6, metalness: 0 }),
-      hub: new THREE.MeshStandardMaterial({ color: colors.hub, roughness: 0.35, metalness: 0.6 }),
     }
     Object.values(this.mats).forEach((m) => this.track(m))
+    const sm = makeSkateMaterials(colors)
+    this.skateMats = sm.mats
+    this.track({ dispose: sm.dispose })
     this.heatColors = colors.heat.map((c) => new THREE.Color(c))
 
     // Mannequin segments (lengths are fixed, so each capsule is built once).
@@ -294,7 +201,7 @@ export class SkaterScene {
     ball('head', 0.098)
     // Aero helmet: an elongated shell over the head, tail pointing back.
     const helmetG = new THREE.SphereGeometry(0.106, 28, 18)
-    const helmet = new THREE.Mesh(helmetG, this.mats.carbon)
+    const helmet = new THREE.Mesh(helmetG, this.skateMats.carbon)
     helmet.scale.set(1.28, 0.9, 0.98)
     helmet.castShadow = true
     scene.add(helmet)
@@ -306,156 +213,9 @@ export class SkaterScene {
 
   private buildSkate(s: 1 | -1): SkateRig {
     const geo = this.geo
-    const urban = geo.kind === 'urban'
-    const shellMat = urban ? this.mats.plastic : this.mats.carbon
-    const INSOLE_Y = geo.insoleY
-    const WHEEL_R = geo.wheelR
-    const WHEEL_X = geo.wheelX
-    const group = new THREE.Group()
+    const { group, wheels } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d))
     group.matrixAutoUpdate = false
     this.scene.add(group)
-
-    // Boot: plan outline extruded upward, top following the side profile.
-    const outline = lastOutline(FOOT_L, FOOT_W)
-    const pts = new THREE.SplineCurve(outline.map(([u, v]) => new THREE.Vector2(u - BOOT_CENTRE * FOOT_L, -s * v))).getPoints(90)
-    const shape = new THREE.Shape(pts)
-    const g = new THREE.ExtrudeGeometry(shape, {
-      depth: 1,
-      steps: 8,
-      curveSegments: 4,
-      bevelEnabled: true,
-      bevelThickness: 0.004,
-      bevelSize: 0.005,
-      bevelSegments: 3,
-    })
-    g.rotateX(-Math.PI / 2)
-    const pos = g.attributes.position
-    const SOLE = 0.007
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i)
-      const y = pos.getY(i)
-      const z = pos.getZ(i)
-      const u = (x + BOOT_CENTRE * FOOT_L) / FOOT_L
-      const k = Math.min(1, Math.max(0, y)) // 0 at sole, 1 at top
-      const top = topAt(u, urban)
-      const ny = -SOLE + k * (top + SOLE) + (y > 1 ? (y - 1) * 0.6 : y < 0 ? y * 0.6 : 0)
-      // Taper the upper toward the leg and over the toes.
-      const taper = 1 - k * (u < 0.35 ? 0.08 : u > 0.7 ? 0.18 : 0.1)
-      pos.setXYZ(i, x, INSOLE_Y + ny, z * taper)
-    }
-    g.computeVertexNormals()
-    const boot = new THREE.Mesh(g, shellMat)
-    boot.castShadow = true
-    group.add(boot)
-    this.track(g)
-
-    if (urban) {
-      // Cuff hinge rivets and a buckle strap across the cuff.
-      const rivetG = new THREE.CylinderGeometry(0.009, 0.009, 0.004, 16)
-      rivetG.rotateX(Math.PI / 2)
-      this.track(rivetG)
-      for (const side of [-1, 1]) {
-        const rivet = new THREE.Mesh(rivetG, this.mats.hub)
-        rivet.position.set(0.17 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + 0.072, side * FOOT_W * 0.45)
-        group.add(rivet)
-      }
-      const strapG = new THREE.BoxGeometry(0.03, 0.012, FOOT_W * 0.95)
-      this.track(strapG)
-      const strap = new THREE.Mesh(strapG, this.mats.hub)
-      strap.position.set(0.22 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + 0.15, 0)
-      strap.rotation.z = -0.5
-      group.add(strap)
-    }
-
-    // Cuff roll and lace cover, for a recognisable speed boot.
-    const rollCurve = new THREE.CatmullRomCurve3(
-      [0.33, 0.25, 0.15, 0.05, -0.04, 0.05, 0.15, 0.25, 0.33].map((u, i) => {
-        const side = i < 4 ? 1 : i > 4 ? -1 : 0
-        return new THREE.Vector3(
-          u * FOOT_L - BOOT_CENTRE * FOOT_L,
-          INSOLE_Y + topAt(u, urban) + 0.002,
-          side * s * FOOT_W * (0.36 + (u > 0.25 ? -0.06 : 0)),
-        )
-      }),
-    )
-    const rollG = new THREE.TubeGeometry(rollCurve, 40, 0.007, 8, false)
-    const roll = new THREE.Mesh(rollG, shellMat)
-    group.add(roll)
-    this.track(rollG)
-    const laceG = new THREE.BoxGeometry(FOOT_L * 0.36, 0.006, FOOT_W * 0.28)
-    const lace = new THREE.Mesh(laceG, this.mats.hub)
-    lace.position.set(0.56 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + topAt(0.56, urban) + 0.004, 0)
-    lace.rotation.z = -0.32
-    group.add(lace)
-    this.track(laceG)
-
-    // Frame: two rails with windows between the axles, a bridge and mount blocks.
-    const rail = new THREE.Shape()
-    const x0 = WHEEL_X[0] - 0.03
-    const x1 = WHEEL_X[WHEEL_X.length - 1] + 0.03
-    const top = geo.frameTop
-    const bottom = WHEEL_R - 0.013
-    roundedRect(rail, x0, bottom, x1 - x0, top - bottom, 0.012)
-    for (let i = 0; i < WHEEL_X.length - 1; i++) {
-      const hole = new THREE.Path()
-      const a = WHEEL_X[i] + 0.016
-      const b = WHEEL_X[i + 1] - 0.016
-      roundedRect(hole, a, bottom + 0.012, b - a, top - bottom - 0.028, 0.008)
-      rail.holes.push(hole)
-    }
-    const railG = new THREE.ExtrudeGeometry(rail, { depth: 0.003, bevelEnabled: false })
-    this.track(railG)
-    for (const side of [-1, 1]) {
-      const r = new THREE.Mesh(railG, this.mats.frame)
-      r.position.z = side * 0.0145 - (side < 0 ? 0.003 : 0)
-      r.castShadow = true
-      group.add(r)
-    }
-    const bridgeG = new THREE.BoxGeometry(x1 - x0 - 0.04, 0.007, 0.032)
-    const bridge = new THREE.Mesh(bridgeG, this.mats.frame)
-    bridge.position.set((x0 + x1) / 2, top + 0.0035, 0)
-    group.add(bridge)
-    this.track(bridgeG)
-    const blockG = new THREE.BoxGeometry(0.03, 0.007, 0.03)
-    this.track(blockG)
-    const halfMount = urban ? 0.0835 : 0.0975
-    for (const bx of [-halfMount, halfMount]) {
-      const block = new THREE.Mesh(blockG, this.mats.hub)
-      block.position.set(bx, top + 0.009, 0)
-      group.add(block)
-    }
-
-    // Wheels: lathed tyre with rounded shoulders, plus a hub.
-    const prof: THREE.Vector2[] = []
-    const hw = 0.012
-    for (let i = 0; i <= 12; i++) {
-      const a = (i / 12) * Math.PI
-      prof.push(new THREE.Vector2(WHEEL_R - 0.006 + Math.sin(a) * 0.006, -hw + (i / 12) * hw * 2))
-    }
-    prof.unshift(new THREE.Vector2(0.024, -hw))
-    prof.push(new THREE.Vector2(0.024, hw))
-    const tyreG = new THREE.LatheGeometry(prof, 40)
-    tyreG.rotateX(Math.PI / 2)
-    const hubG = new THREE.CylinderGeometry(0.025, 0.025, 0.026, 24)
-    hubG.rotateX(Math.PI / 2)
-    const spokeG = new THREE.BoxGeometry(0.044, 0.006, 0.027)
-    this.track(tyreG, hubG, spokeG)
-    const wheels: THREE.Group[] = []
-    for (const wx of WHEEL_X) {
-      const w = new THREE.Group()
-      w.position.set(wx, WHEEL_R, 0)
-      const tyre = new THREE.Mesh(tyreG, this.mats.wheel)
-      tyre.castShadow = true
-      w.add(tyre)
-      w.add(new THREE.Mesh(hubG, this.mats.hub))
-      for (const a of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
-        const sp = new THREE.Mesh(spokeG, this.mats.frame)
-        sp.rotation.z = a
-        w.add(sp)
-      }
-      group.add(w)
-      wheels.push(w)
-    }
 
     // Live load glows and the skater's own marks.
     const heat = new Map<ZoneId, THREE.Mesh>()
@@ -522,11 +282,7 @@ export class SkaterScene {
     ;(this.scene.fog as THREE.Fog).color.set(c.bg)
     this.mats.body.color.set(c.body)
     this.mats.joint.color.set(c.body)
-    this.mats.carbon.color.set(c.carbon)
-    this.mats.plastic.color.set(c.carbon)
-    this.mats.frame.color.set(c.frame)
-    this.mats.wheel.color.set(c.wheel)
-    this.mats.hub.color.set(c.hub)
+    setSkateColors(this.skateMats, c)
     this.heatColors = c.heat.map((h) => new THREE.Color(h))
     const old = this.floorTex
     this.floorTex = makeFloorTexture(c)
@@ -719,18 +475,6 @@ export class SkaterScene {
 
 /* ---------------------------- textures & shapes ---------------------------- */
 
-function roundedRect(path: THREE.Shape | THREE.Path, x: number, y: number, w: number, h: number, r: number) {
-  path.moveTo(x + r, y)
-  path.lineTo(x + w - r, y)
-  path.quadraticCurveTo(x + w, y, x + w, y + r)
-  path.lineTo(x + w, y + h - r)
-  path.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-  path.lineTo(x + r, y + h)
-  path.quadraticCurveTo(x, y + h, x, y + h - r)
-  path.lineTo(x, y + r)
-  path.quadraticCurveTo(x, y, x + r, y)
-}
-
 function makeFloorTexture(c: SceneColors): THREE.CanvasTexture {
   const size = 512
   const cv = document.createElement('canvas')
@@ -757,28 +501,6 @@ function makeFloorTexture(c: SceneColors): THREE.CanvasTexture {
   g.moveTo(0, size * 0.5 + size / 6)
   g.lineTo(size, size * 0.5 + size / 6)
   g.stroke()
-  const t = new THREE.CanvasTexture(cv)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
-}
-
-function makeTwillTexture(): THREE.CanvasTexture {
-  const n = 64
-  const cv = document.createElement('canvas')
-  cv.width = cv.height = n
-  const g = cv.getContext('2d')!
-  const cell = n / 8
-  for (let y = 0; y < 8; y++) {
-    for (let x = 0; x < 8; x++) {
-      // 2×2 twill: diagonal runs of light and dark tows.
-      const on = ((x + y) >> 1) % 2 === 0
-      const grad = g.createLinearGradient(x * cell, y * cell, (x + (on ? 1 : 0)) * cell, (y + (on ? 0 : 1)) * cell)
-      grad.addColorStop(0, on ? '#ffffff' : '#c8c8c8')
-      grad.addColorStop(1, on ? '#d9d9d9' : '#a8a8a8')
-      g.fillStyle = grad
-      g.fillRect(x * cell, y * cell, cell, cell)
-    }
-  }
   const t = new THREE.CanvasTexture(cv)
   t.colorSpace = THREE.SRGBColorSpace
   return t
