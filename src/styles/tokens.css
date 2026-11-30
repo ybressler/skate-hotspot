@@ -1,0 +1,204 @@
+/*
+ * Layout: a fitter's bench. Setup on the left, the to-scale skate drawing in the
+ * middle (plan / inside / outside / rear views, like a technical sheet), the fix plan
+ * on the right. On phones the three panes become steps.
+ *
+ * Colour: rink-ice neutrals with a cool bias, cobalt for anything about alignment and
+ * adjustment (dimension lines, controls), and a heat ramp reserved for pain.
+ */
+:root {
+  color-scheme: light;
+
+  /* Neutrals: ice */
+  --ice-0: #f5f8fa;
+  --ice-1: #ebf0f4;
+  --ice-2: #dde5ec;
+  --ice-3: #c3cfd9;
+  --slate: #5a6b7b;
+  --ink: #0e1a26;
+
+  /* Accent: cobalt (alignment, controls, dimension lines) */
+  --cobalt: #2448d8;
+  --cobalt-ink: #1a36a8;
+  --cobalt-wash: #e3e9fd;
+
+  /* Heat ramp: pain severity */
+  --heat-1: #e9a21b;
+  --heat-2: #ea6a1f;
+  --heat-3: #d42a35;
+  --heat-wash: #fde9e3;
+  --numb: #7a52d6;
+
+  /* Semantic */
+  --ok: #157a52;
+  --ok-wash: #ddf2e8;
+  --warn: #9a5b00;
+  --warn-wash: #fdf0d5;
+  --danger: #b4232f;
+  --danger-wash: #fbe2e3;
+
+  /* Surfaces */
+  --bg: var(--ice-1);
+  --panel: #fbfcfd;
+  --panel-2: var(--ice-0);
+  --line: var(--ice-2);
+  --line-strong: var(--ice-3);
+  --text: var(--ink);
+  --text-2: var(--slate);
+  --text-3: #8496a6;
+
+  /* Drawing */
+  --dw-paper: #fbfcfd;
+  --dw-grid: #e6ecf1;
+  --dw-shell: #1d2a37;
+  --dw-shell-fill: #dfe6ec;
+  --dw-carbon: #26333f;
+  --dw-foot: #8a9aaa;
+  --dw-foot-fill: rgba(255, 255, 255, 0.55);
+  --dw-bone: #b3c0cc;
+  --dw-frame: #6c7d8d;
+  --dw-frame-fill: #c9d3dc;
+  --dw-wheel: #2b3946;
+  --dw-wheel-fill: #e9eef2;
+  --dw-overlap: rgba(212, 42, 53, 0.28);
+
+  /* Type */
+  --font-display: 'Archivo', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Source Sans 3', 'Source Sans Pro', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-data: 'Martian Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --step--2: 0.6875rem;
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.3125rem;
+  --step-3: 1.75rem;
+  --step-4: 2.375rem;
+
+  /* Shape & space */
+  --r-1: 4px;
+  --r-2: 8px;
+  --r-3: 14px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --shadow-pop: 0 1px 0 rgba(14, 26, 38, 0.04), 0 12px 32px -12px rgba(14, 26, 38, 0.28);
+  --focus: 0 0 0 3px color-mix(in srgb, var(--cobalt) 45%, transparent);
+
+  /* 3D motion lab */
+  --m3-bg: #e7edf2;
+  --m3-floor: #eef3f7;
+  --m3-grid: #d6e0e8;
+  --m3-lane: #9fb4ef;
+  --m3-body: #c9d3dc;
+  --m3-carbon: #2a333c;
+  --m3-frame: #3556d6;
+  --m3-wheel: #e9eef2;
+  --m3-hub: #1b2129;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --ice-0: #141c24;
+    --ice-1: #0c1218;
+    --ice-2: #24303b;
+    --ice-3: #344351;
+    --slate: #9aabb9;
+    --ink: #e6edf2;
+    --cobalt: #7895ff;
+    --cobalt-ink: #a6b9ff;
+    --cobalt-wash: #18244b;
+    --heat-1: #f2b33d;
+    --heat-2: #f6823b;
+    --heat-3: #ff5a5f;
+    --heat-wash: #3a1d1c;
+    --numb: #a585f2;
+    --ok: #4cc58f;
+    --ok-wash: #12301f;
+    --warn: #f0b54a;
+    --warn-wash: #33260c;
+    --danger: #ff7a80;
+    --danger-wash: #3a1619;
+    --panel: #111920;
+    --panel-2: #0f161c;
+    --text-3: #6d8091;
+    --dw-paper: #0f161c;
+    --dw-grid: #18222b;
+    --dw-shell: #d6e0e8;
+    --dw-shell-fill: #1f2b36;
+    --dw-carbon: #2a3742;
+    --dw-foot: #7f93a5;
+    --dw-foot-fill: rgba(14, 22, 30, 0.55);
+    --dw-bone: #3d4e5d;
+    --dw-frame: #8394a3;
+    --dw-frame-fill: #26323d;
+    --dw-wheel: #c2ced8;
+    --dw-wheel-fill: #1a242d;
+    --dw-overlap: rgba(255, 90, 95, 0.32);
+    --shadow-pop: 0 1px 0 rgba(0, 0, 0, 0.3), 0 16px 36px -12px rgba(0, 0, 0, 0.7);
+    --m3-bg: #0c1218;
+    --m3-floor: #111a22;
+    --m3-grid: #1b2731;
+    --m3-lane: #2c4280;
+    --m3-body: #6d7d8b;
+    --m3-carbon: #1c232a;
+    --m3-frame: #5b7cff;
+    --m3-wheel: #c9d3db;
+    --m3-hub: #0e1216;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ice-0: #141c24;
+  --ice-1: #0c1218;
+  --ice-2: #24303b;
+  --ice-3: #344351;
+  --slate: #9aabb9;
+  --ink: #e6edf2;
+  --cobalt: #7895ff;
+  --cobalt-ink: #a6b9ff;
+  --cobalt-wash: #18244b;
+  --heat-1: #f2b33d;
+  --heat-2: #f6823b;
+  --heat-3: #ff5a5f;
+  --heat-wash: #3a1d1c;
+  --numb: #a585f2;
+  --ok: #4cc58f;
+  --ok-wash: #12301f;
+  --warn: #f0b54a;
+  --warn-wash: #33260c;
+  --danger: #ff7a80;
+  --danger-wash: #3a1619;
+  --panel: #111920;
+  --panel-2: #0f161c;
+  --text-3: #6d8091;
+  --dw-paper: #0f161c;
+  --dw-grid: #18222b;
+  --dw-shell: #d6e0e8;
+  --dw-shell-fill: #1f2b36;
+  --dw-carbon: #2a3742;
+  --dw-foot: #7f93a5;
+  --dw-foot-fill: rgba(14, 22, 30, 0.55);
+  --dw-bone: #3d4e5d;
+  --dw-frame: #8394a3;
+  --dw-frame-fill: #26323d;
+  --dw-wheel: #c2ced8;
+  --dw-wheel-fill: #1a242d;
+  --dw-overlap: rgba(255, 90, 95, 0.32);
+  --shadow-pop: 0 1px 0 rgba(0, 0, 0, 0.3), 0 16px 36px -12px rgba(0, 0, 0, 0.7);
+  --m3-bg: #0c1218;
+  --m3-floor: #111a22;
+  --m3-grid: #1b2731;
+  --m3-lane: #2c4280;
+  --m3-body: #6d7d8b;
+  --m3-carbon: #1c232a;
+  --m3-frame: #5b7cff;
+  --m3-wheel: #c9d3db;
+  --m3-hub: #0e1216;
+}

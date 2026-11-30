@@ -1,0 +1,280 @@
+import { useId } from 'react'
+import { f, smoothClosedPath, smoothOpenPath, type Pt } from '../../domain/geometry'
+import type { SkateModel } from '../../domain/model'
+import type { PainMark, ZoneId } from '../../domain/types'
+import { Defs, Label, Paper, ScaleBar } from './common'
+import { Markers } from './Markers'
+
+interface Props {
+  model: SkateModel
+  face: 'medial' | 'lateral'
+  marks: PainMark[]
+  marking: boolean
+  selected?: ZoneId
+  onZone?: (z: ZoneId) => void
+  compact?: boolean
+  tight?: boolean
+}
+
+/** Outer shell profile: u as a fraction of boot length, h in mm above the insole. */
+const SHELL: Pt[] = [
+  [0.0, -7],
+  [0.5, -7],
+  [0.97, -7],
+  [1.008, -3],
+  [1.026, 5],
+  [1.028, 14],
+  [1.012, 23],
+  [0.975, 30],
+  [0.92, 35],
+  [0.82, 40],
+  [0.7, 46],
+  [0.6, 53],
+  [0.5, 62],
+  [0.43, 71],
+  [0.38, 81],
+  [0.345, 92],
+  [0.325, 99],
+  [0.27, 104],
+  [0.19, 110],
+  [0.11, 117],
+  [0.04, 122],
+  [0.0, 123],
+  [-0.012, 112],
+  [-0.026, 88],
+  [-0.04, 58],
+  [-0.044, 30],
+  [-0.035, 8],
+  [-0.015, -5],
+]
+
+/** Foot and lower leg profile (x-ray): u as a fraction of foot length, h in mm. */
+const LEG_FRONT: Pt[] = [
+  [0.06, 0],
+  [0.5, 0],
+  [0.95, 0],
+  [0.99, 4],
+  [0.998, 11],
+  [0.975, 19],
+  [0.9, 24],
+  [0.78, 31],
+  [0.62, 44],
+  [0.47, 57],
+  [0.36, 70],
+  [0.3, 86],
+  [0.285, 120],
+  [0.29, 168],
+]
+const LEG_BACK: Pt[] = [
+  [0.07, 168],
+  [0.055, 120],
+  [0.04, 88],
+  [0.022, 62],
+  [0.0, 36],
+  [0.006, 14],
+  [0.03, 3],
+  [0.06, 0],
+]
+
+export function SideView({ model, face, marks, marking, selected, onZone, compact, tight }: Props) {
+  const ns = `side${face}${useId().replace(/[^a-z0-9]/gi, '')}`
+  const { footL, bootL, layout } = model
+  const r = layout.wheels[0].d / 2
+  const frameTop = -9
+  const axleH = frameTop - (r + 9)
+  const groundH = axleH - r
+
+  const uMin = tight ? -30 : Math.min(layout.runStartU, -14) - 18
+  const uMax = tight ? bootL + 26 : Math.max(layout.runEndU, bootL + 14) + 18
+  const hTop = 182
+  const hBot = groundH - 10
+  const X = (u: number) => u
+  const Y = (h: number) => -h
+
+  const shell = smoothClosedPath(SHELL.map(([u, h]) => [u * bootL, h] as const), ([u, h]) => [X(u), Y(h)])
+  const front = smoothOpenPath(LEG_FRONT.map(([u, h]) => [u * footL, h] as const), ([u, h]) => [X(u), Y(h)])
+  const back = smoothOpenPath(LEG_BACK.map(([u, h]) => [u * footL, h] as const), ([u, h]) => [X(u), Y(h)])
+
+  const malleolus = face === 'medial' ? { u: 0.19, h: 74 } : { u: 0.15, h: 62 }
+  const eyelets = [0.47, 0.53, 0.59, 0.65, 0.71, 0.77].map((k) => {
+    const u = k * bootL
+    const h = interpTop(k) - 6
+    return [u, h] as const
+  })
+
+  return (
+    <svg
+      className="dw dw-side"
+      viewBox={`${f(uMin)} ${f(-hTop)} ${f(uMax - uMin)} ${f(hTop - hBot)}`}
+      role={marking ? 'group' : 'img'}
+      aria-label={`${face === 'medial' ? 'Inside' : 'Outside'} view of the ${model.side === 'R' ? 'right' : 'left'} skate.`}
+    >
+      <Defs ns={ns} />
+      <defs>
+        <pattern id={`${ns}-carbon`} width={4} height={4} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width={4} height={4} fill="var(--dw-shell-fill)" />
+          <rect width={2} height={2} fill="var(--dw-carbon)" opacity={0.09} />
+          <rect x={2} y={2} width={2} height={2} fill="var(--dw-carbon)" opacity={0.09} />
+        </pattern>
+      </defs>
+      <Paper ns={ns} x={uMin} y={-hTop} w={uMax - uMin} h={hTop - hBot} />
+
+      {/* Ground */}
+      <path d={`M${f(uMin)},${f(Y(groundH))}H${f(uMax)}`} stroke="var(--text-3)" strokeWidth={0.8} />
+
+      {/* Wheels, then the frame rail over them */}
+      <g className="dw-frame">
+        {layout.wheels.map((w) => (
+          <g key={w.u}>
+            <circle cx={f(w.u)} cy={f(Y(axleH))} r={f(r)} fill="var(--dw-wheel-fill)" stroke="var(--dw-wheel)" strokeWidth={1.1} />
+            <circle cx={f(w.u)} cy={f(Y(axleH))} r={f(r * 0.6)} fill="none" stroke="var(--dw-wheel)" strokeWidth={0.5} opacity={0.55} />
+          </g>
+        ))}
+        <path d={railPath(layout.frameStartU, layout.frameEndU, frameTop, axleH - 11, layout.wheels.map((w) => w.u))} fill="var(--dw-frame-fill)" fillRule="evenodd" stroke="var(--dw-frame)" strokeWidth={0.9} />
+        {layout.wheels.map((w) => (
+          <circle key={w.u} cx={f(w.u)} cy={f(Y(axleH))} r={4.2} fill="var(--dw-paper)" stroke="var(--dw-frame)" strokeWidth={0.9} />
+        ))}
+        {[layout.rearMountU, layout.frontMountU].map((u) => (
+          <rect key={u} x={u - 10} y={Y(-6.5)} width={20} height={4} rx={1} fill="var(--dw-frame)" />
+        ))}
+      </g>
+
+      {/* Boot */}
+      <g className="dw-boot">
+        <path d={shell} fill={`url(#${ns}-carbon)`} stroke="var(--dw-shell)" strokeWidth={1.3} />
+        {/* toe protector */}
+        <path
+          d={smoothOpenPath(
+            [
+              [0.9 * bootL, -7],
+              [0.97 * bootL, -6],
+              [1.024 * bootL, 6],
+              [1.026 * bootL, 18],
+              [1.01 * bootL, 27],
+            ],
+            ([u, h]) => [X(u), Y(h)],
+          )}
+          fill="none"
+          stroke="var(--dw-shell)"
+          strokeWidth={2.4}
+          strokeLinecap="round"
+          opacity={0.55}
+        />
+        {/* sole line */}
+        <path d={`M${f(-0.03 * bootL)},${f(Y(0))}H${f(0.985 * bootL)}`} stroke="var(--dw-shell)" strokeWidth={0.5} opacity={0.5} />
+        {/* heel counter seam */}
+        <path
+          d={smoothOpenPath(
+            [
+              [0.2 * bootL, -7],
+              [0.19 * bootL, 22],
+              [0.12 * bootL, 52],
+              [0.02 * bootL, 70],
+            ],
+            ([u, h]) => [X(u), Y(h)],
+          )}
+          fill="none"
+          stroke="var(--dw-shell)"
+          strokeWidth={0.6}
+          strokeDasharray="2.5 2"
+          opacity={0.7}
+        />
+        {/* cuff roll */}
+        <path
+          d={smoothOpenPath(
+            [
+              [0.325 * bootL, 98],
+              [0.19 * bootL, 108.5],
+              [0.08 * bootL, 118.5],
+              [0.0, 121.5],
+            ],
+            ([u, h]) => [X(u), Y(h)],
+          )}
+          fill="none"
+          stroke="var(--dw-shell)"
+          strokeWidth={3.2}
+          strokeLinecap="round"
+          opacity={0.85}
+        />
+        {/* buckle strap */}
+        <path
+          d={`M${f(0.37 * bootL)},${f(Y(84))}L${f(0.19 * bootL)},${f(Y(80))}`}
+          stroke="var(--dw-shell)"
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.35}
+        />
+        {eyelets.map(([u, h]) => (
+          <circle key={u} cx={f(u)} cy={f(Y(h))} r={1.5} fill="var(--dw-paper)" stroke="var(--dw-shell)" strokeWidth={0.6} />
+        ))}
+      </g>
+
+      {/* Foot and leg, x-ray */}
+      <g className="dw-foot" fill="none" stroke="var(--dw-foot)" strokeWidth={0.9} strokeDasharray="3 2">
+        <path d={front} />
+        <path d={back} />
+        <circle cx={f(malleolus.u * footL)} cy={f(Y(malleolus.h))} r={10} stroke="var(--dw-bone)" strokeDasharray="none" />
+        {face === 'medial' ? (
+          <circle cx={f(0.37 * footL)} cy={f(Y(32))} r={6} stroke="var(--dw-bone)" strokeDasharray="none" />
+        ) : (
+          <circle cx={f(0.45 * footL)} cy={f(Y(15))} r={5} stroke="var(--dw-bone)" strokeDasharray="none" />
+        )}
+      </g>
+      {/* Leg break line */}
+      <path
+        d={`M${f(0.03 * footL)},${f(Y(170))}l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3`}
+        stroke="var(--text-3)"
+        strokeWidth={0.6}
+        fill="none"
+      />
+
+      {!compact && (
+        <>
+          <Label x={uMin + 8} y={-hTop + 11} size={6.5} tone="ink" weight={600}>
+            {model.side === 'R' ? 'RIGHT' : 'LEFT'} · {face === 'medial' ? 'INSIDE' : 'OUTSIDE'}
+          </Label>
+          <Label x={uMin + 8} y={-hTop + 19} size={5.6}>
+            {layout.setup.replace('x', '×')} · {layout.mount} mm mount
+          </Label>
+          {!tight && <ScaleBar x={uMax - 78} y={-hTop + 12} />}
+        </>
+      )}
+
+      <Markers
+        ns={ns}
+        view={face}
+        place={([u, h]) => [X(u * footL), Y(h)]}
+        marks={marks}
+        marking={marking}
+        selected={selected}
+        onZone={onZone}
+      />
+    </svg>
+  )
+}
+
+/** Side rail of the frame with a window between each pair of axles. */
+function railPath(u0: number, u1: number, top: number, bottom: number, axles: number[]): string {
+  const Y = (h: number) => -h
+  const rr = 7
+  let d = `M${f(u0 + rr)},${f(Y(top))}H${f(u1 - rr)}Q${f(u1)},${f(Y(top))} ${f(u1)},${f(Y(top) + rr)}V${f(Y(bottom) - rr)}Q${f(u1)},${f(Y(bottom))} ${f(u1 - rr)},${f(Y(bottom))}H${f(u0 + rr)}Q${f(u0)},${f(Y(bottom))} ${f(u0)},${f(Y(bottom) - rr)}V${f(Y(top) + rr)}Q${f(u0)},${f(Y(top))} ${f(u0 + rr)},${f(Y(top))}Z`
+  for (let i = 0; i < axles.length - 1; i++) {
+    const a = axles[i] + 14
+    const b = axles[i + 1] - 14
+    const t = top - 6
+    const btm = bottom + 9
+    d += `M${f(a + 5)},${f(Y(t))}H${f(b - 5)}Q${f(b)},${f(Y(t))} ${f(b)},${f(Y(t) + 5)}V${f(Y(btm) - 5)}Q${f(b)},${f(Y(btm))} ${f(b - 5)},${f(Y(btm))}H${f(a + 5)}Q${f(a)},${f(Y(btm))} ${f(a)},${f(Y(btm) - 5)}V${f(Y(t) + 5)}Q${f(a)},${f(Y(t))} ${f(a + 5)},${f(Y(t))}Z`
+  }
+  return d
+}
+
+/** Height of the shell's top line at a fraction of boot length (for placing eyelets). */
+function interpTop(k: number): number {
+  const top = SHELL.slice(8, 17) // toe → cuff front, decreasing u
+  for (let i = 0; i < top.length - 1; i++) {
+    const [u0, h0] = top[i]
+    const [u1, h1] = top[i + 1]
+    if (k <= u0 && k >= u1) return h0 + ((h1 - h0) * (k - u0)) / (u1 - u0)
+  }
+  return 60
+}

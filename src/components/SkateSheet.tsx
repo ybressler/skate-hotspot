@@ -1,0 +1,204 @@
+import { useEffect, useRef, useSyncExternalStore, useState, type ReactNode } from 'react'
+import type { SkateModel } from '../domain/model'
+import type { FootAnswers, FramePosition, PainMark, Side, ZoneId } from '../domain/types'
+import { ZONES, ZONE_BY_ID, type ViewId } from '../domain/zones'
+import { PlanView } from './drawing/PlanView'
+import { RearView } from './drawing/RearView'
+import { SideView } from './drawing/SideView'
+
+const VIEWS: { id: ViewId; label: string }[] = [
+  { id: 'plan', label: 'Top' },
+  { id: 'medial', label: 'Inside' },
+  { id: 'lateral', label: 'Outside' },
+  { id: 'rear', label: 'Rear' },
+]
+
+interface Props {
+  side: Side
+  model: SkateModel
+  answers: FootAnswers
+  proposed?: FramePosition
+  marks: PainMark[]
+  selected?: ZoneId
+  onZone: (z: ZoneId) => void
+  /** Clicking empty drawing space clears the selection. */
+  onDeselect: () => void
+  /** Details for the selected spot, shown right under the drawing so the spot stays visible and tappable. */
+  editor?: ReactNode
+  /** Short-lived message in the same place, e.g. "Removed … Undo". */
+  notice?: ReactNode
+}
+
+export function SkateSheet({ side, model, answers, proposed, marks, selected, onZone, onDeselect, editor, notice }: Props) {
+  const [view, setView] = useState<ViewId>('plan')
+  const [listOpen, setListOpen] = useState(false)
+  const mainRef = useRef<HTMLDivElement>(null)
+  const editorRef = useRef<HTMLDivElement>(null)
+
+  // Bring the details into view without scrolling the drawing (and the selected spot) off screen.
+  useEffect(() => {
+    if (!selected || !editorRef.current || !mainRef.current) return
+    const ed = editorRef.current.getBoundingClientRect()
+    const dr = mainRef.current.getBoundingClientRect()
+    const visible = Math.min(ed.height, window.innerHeight * 0.55)
+    const want = ed.top + visible - (window.innerHeight - 16)
+    const delta = Math.min(want, dr.top - 8)
+    if (delta > 0) {
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      window.scrollBy({ top: delta, behavior: smooth ? 'smooth' : 'auto' })
+    }
+  }, [selected])
+
+  const narrow = useNarrow()
+  const render = (v: ViewId, compact: boolean) => {
+    const common = {
+      model,
+      marks,
+      marking: !compact,
+      selected: compact ? undefined : selected,
+      onZone: compact ? undefined : onZone,
+      compact,
+      tight: narrow && !compact,
+    }
+    if (v === 'plan') return <PlanView {...common} proposed={proposed} />
+    if (v === 'rear') return <RearView {...common} answers={answers} proposed={proposed} />
+    return <SideView {...common} face={v} />
+  }
+
+  const countIn = (v: ViewId) => marks.filter((m) => ZONE_BY_ID[m.zone].at[v]).length
+  const hidden = marks.filter((m) => !ZONE_BY_ID[m.zone].at[view])
+
+  return (
+    <section className="sheet" aria-label={`${side === 'R' ? 'Right' : 'Left'} skate drawing`}>
+      <div className="sheet-bar">
+        <div className="tabs" role="tablist" aria-label="View">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              role="tab"
+              type="button"
+              id={`tab-${v.id}`}
+              aria-selected={view === v.id}
+              aria-controls="sheet-main"
+              className={`tab${view === v.id ? ' is-on' : ''}`}
+              onClick={() => setView(v.id)}
+            >
+              {v.label}
+              {countIn(v.id) > 0 && <span className="tab-count">{countIn(v.id)}</span>}
+            </button>
+          ))}
+        </div>
+        <p className="sheet-hint">{selected ? 'Tap the spot again to remove it' : 'Tap a spot to mark it'}</p>
+      </div>
+
+      <div
+        ref={mainRef}
+        className="sheet-main"
+        id="sheet-main"
+        role="tabpanel"
+        aria-labelledby={`tab-${view}`}
+        onClick={(e) => {
+          if (!(e.target as Element).closest('.dw-zone.is-interactive')) onDeselect()
+        }}
+      >
+        {render(view, false)}
+      </div>
+
+      {(editor || notice) && (
+        <div ref={editorRef} className="sheet-detail">
+          {editor ?? notice}
+        </div>
+      )}
+
+      {hidden.length > 0 && (
+        <p className="sheet-note">
+          {hidden.map((m) => ZONE_BY_ID[m.zone].name).join(', ')} {hidden.length === 1 ? 'is' : 'are'} marked in another view.
+        </p>
+      )}
+
+      <div className="thumbs" aria-label="Other views">
+        {VIEWS.filter((v) => v.id !== view).map((v) => (
+          <button key={v.id} type="button" className="thumb" onClick={() => setView(v.id)} aria-label={`Show ${v.label.toLowerCase()} view`}>
+            {render(v.id, true)}
+            <span className="thumb-label">{v.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <Legend />
+
+      <div className="spot-list">
+        <button type="button" className="btn btn-quiet" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}>
+          {listOpen ? 'Hide the list of spots' : 'Pick a spot from a list'}
+        </button>
+        {listOpen && (
+          <ul className="spot-grid">
+            {ZONES.map((z) => {
+              const m = marks.find((k) => k.zone === z.id)
+              return (
+                <li key={z.id}>
+                  <button
+                    type="button"
+                    className={`spot${m ? ' is-marked' : ''}${selected === z.id ? ' is-selected' : ''}`}
+                    aria-expanded={selected === z.id}
+                    data-sev={m?.severity}
+                    onClick={() => onZone(z.id)}
+                  >
+                    <span className="spot-name">{z.name}</span>
+                    <span className="spot-anatomy">{z.anatomy}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}
+
+const NARROW = '(max-width: 600px)'
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(NARROW)
+      mq.addEventListener('change', cb)
+      return () => mq.removeEventListener('change', cb)
+    },
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  )
+}
+
+function Legend() {
+  return (
+    <div className="legend" aria-label="Legend">
+      <span className="lg">
+        <i className="lg-dot" style={{ background: 'var(--heat-1)' }} />
+        <i className="lg-dot" style={{ background: 'var(--heat-2)' }} />
+        <i className="lg-dot" style={{ background: 'var(--heat-3)' }} />
+        severity
+      </span>
+      <span className="lg">
+        <i className="lg-ring" />
+        numb
+      </span>
+      <span className="lg">
+        <i className="lg-line" />
+        frame line
+      </span>
+      <span className="lg">
+        <i className="lg-line is-dashed" />
+        proposed
+      </span>
+      <span className="lg">
+        <i className="lg-axis" />
+        foot axis
+      </span>
+      <span className="lg">
+        <i className="lg-hatch" />
+        foot wider than shell
+      </span>
+    </div>
+  )
+}

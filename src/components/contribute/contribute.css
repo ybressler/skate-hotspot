@@ -1,0 +1,376 @@
+/* Contribute view. Builds on the global tokens and shared classes in app.css. */
+
+.contrib {
+  display: grid;
+  gap: var(--space-5);
+  padding-block: var(--space-2) var(--space-6);
+}
+
+.contrib-head {
+  display: grid;
+  gap: var(--space-2);
+}
+.contrib-title {
+  font-family: var(--font-display);
+  font-stretch: 112%;
+  font-weight: 800;
+  font-size: clamp(var(--step-3), 1.4rem + 1.2vw, var(--step-4));
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+.contrib-lede {
+  font-size: var(--step-1);
+  color: var(--text-2);
+  line-height: 1.5;
+  max-width: 64ch;
+}
+.contrib-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.contrib-grid {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (min-width: 1000px) {
+  .contrib-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  }
+  .contrib-collected {
+    grid-column: 1 / -1;
+  }
+}
+.contrib-main,
+.contrib-side {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.contrib-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.contrib-card > .h-section {
+  margin-top: 0;
+}
+
+/* Where it hurts */
+.contrib-feet {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+.contrib-foot {
+  background: var(--panel-2);
+  border-radius: var(--r-2);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+.contrib-foot-name {
+  font-size: var(--step--2);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.contrib-marks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.contrib-marks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-2);
+}
+.contrib-mark-meta {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.contrib-sev {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  align-self: center;
+  background: var(--heat-1);
+}
+.contrib-sev[data-sev='2'] {
+  background: var(--heat-2);
+}
+.contrib-sev[data-sev='3'] {
+  background: var(--heat-3);
+}
+
+/* Why */
+.contrib-textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  border-radius: var(--r-2);
+  padding: 10px 12px;
+  font-family: var(--font-body);
+  font-size: var(--step-0);
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 96px;
+}
+.contrib-textarea:focus-visible {
+  border-color: var(--cobalt);
+}
+.contrib-note-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: baseline;
+}
+.contrib-count {
+  font-family: var(--font-data);
+  font-size: var(--step--2);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Outcomes */
+.contrib-outcomes {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Consent */
+.contrib-checks {
+  display: grid;
+  gap: var(--space-2);
+}
+.contrib-check {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  font-size: var(--step-0);
+  cursor: pointer;
+  min-height: 32px;
+}
+.contrib-check input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--cobalt);
+  flex: none;
+}
+.contrib-submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.contrib-ref {
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+}
+
+/* What gets shared */
+.contrib-facts {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+  font-size: var(--step--1);
+  line-height: 1.45;
+}
+.contrib-json > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--step--1);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.contrib-json pre {
+  margin: var(--space-2) 0 0;
+  max-height: 360px;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: var(--space-3);
+  font-family: var(--font-data);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* Your contributions */
+.contrib-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.contrib-entry {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+.contrib-entry-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.contrib-entry-month {
+  font-weight: 700;
+}
+.contrib-entry-findings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: var(--step--1);
+}
+.contrib-entry-edit {
+  display: grid;
+  gap: var(--space-3);
+}
+.contrib-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.contrib-confirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* Collected data */
+.contrib-collected-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.contrib-collected-head .h-section {
+  margin-top: 2px;
+}
+.contrib-stats {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+}
+.contrib-stats dt {
+  font-size: var(--step--2);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  font-weight: 700;
+  color: var(--text-3);
+}
+.contrib-stats dd {
+  margin: 0;
+  font-family: var(--font-data);
+  font-size: var(--step-2);
+  font-variant-numeric: tabular-nums;
+}
+.contrib-collected-grid {
+  display: grid;
+  gap: var(--space-4) var(--space-6);
+}
+@media (min-width: 760px) {
+  .contrib-collected-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.contrib-sub {
+  font-size: var(--step--1);
+  font-weight: 700;
+  margin: var(--space-2) 0 var(--space-2);
+}
+.contrib-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.contrib-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) 1fr 2.5rem;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--step--1);
+}
+.contrib-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contrib-bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ice-2);
+  overflow: hidden;
+}
+.contrib-bar-track span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--heat-2);
+}
+.contrib-bar-n {
+  font-family: var(--font-data);
+  font-size: var(--step--2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.contrib-table-wrap {
+  overflow-x: auto;
+}
+.contrib-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+.contrib-table th,
+.contrib-table td {
+  text-align: left;
+  padding: 6px var(--space-3) 6px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.contrib-table thead th {
+  font-size: var(--step--2);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.contrib-table tbody th {
+  font-weight: 600;
+  min-width: 14rem;
+}
+.contrib-table td {
+  font-family: var(--font-data);
+  font-size: var(--step--2);
+}
