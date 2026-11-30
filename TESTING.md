@@ -7,7 +7,7 @@ There are two layers, each kept small on purpose.
 | Logic | Vitest (`src/**/*.test.ts`) | Pure functions: diagnosis engine, sizing, motion model, data schema | `npm test` |
 | UI contract | Playwright (`e2e/*.spec.ts`) | What a skater can see and do, in a real browser, on desktop and phone | `npm run test:ui` |
 
-Run everything with `npm run test:all`. The UI suite builds the app, serves the production build, and runs Chromium headless at 1366×900 and on a Pixel 7. It takes about 2 minutes locally.
+Run everything with `npm run test:all`. The UI suite builds the app, serves the production build, and runs Chromium headless at 1366×900 and on a Pixel 7. It takes about 2 minutes locally. CI runs it as four parallel shards next to the other checks, so a push takes about 2 minutes there too.
 
 ## Performance
 
