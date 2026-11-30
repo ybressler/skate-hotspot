@@ -137,7 +137,7 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
     scene.add(floor)
     track(floor.geometry, shadowMat)
 
-    const sm = makeSkateMaterials(readColors())
+    const sm = makeSkateMaterials(readColors(), lite)
     track({ dispose: sm.dispose })
 
     const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 10)

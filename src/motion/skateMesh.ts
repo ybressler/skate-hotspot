@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { frameOutline } from '../domain/frameShape'
-import { lastOutline, offsetOutline } from '../domain/geometry'
+import { offsetOutline } from '../domain/geometry'
 import type { ZoneId } from '../domain/types'
-import { BOOT_L, bootShape, PHI_COLLAR, SOLE, TONGUE_HW, TONGUE_T, U_TIP, type BootShape } from './bootShape'
+import { BOOT_L, BOOT_W, bootShape, PHI_COLLAR, SOLE, TONGUE_HW, TONGUE_T, U_TIP, type BootShape } from './bootShape'
 import { DEFAULT_GEO, type Geo } from './kinematics'
 
 /**
@@ -12,7 +12,7 @@ import { DEFAULT_GEO, type Geo } from './kinematics'
  */
 
 export const FOOT_L = BOOT_L
-export const FOOT_W = 0.1
+export const FOOT_W = BOOT_W
 /** Fraction of boot length that sits above the frame centre. */
 export const BOOT_CENTRE = 0.455
 
@@ -59,14 +59,14 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
   const out = new THREE.Vector3()
   switch (z.at) {
     case 'wall': {
-      const phi = shape.wallPhi(z.u, z.h)
+      const phi = shape.wallPhi(z.u, z.side, z.h)
       const p = shape.point(z.u, z.side, phi)
       const n = shape.normal(z.u, z.side, phi, FOOT_W)
       out.set(X(p.x), p.y + n.y * LIFT, p.z * FOOT_W + n.z * LIFT)
       break
     }
     case 'crown':
-      out.set(X(z.u), shape.crown(z.u) + z.lift, shape.centre(z.u) * FOOT_W)
+      out.set(X(z.u), shape.crown(z.u) + shape.lift(z.u) + z.lift, shape.centre(z.u) * FOOT_W)
       break
     case 'tongue':
       out.set(X(z.u) + TONGUE_T * 0.5 + LIFT + 0.002, shape.tongue(z.u) + 0.002, shape.centre(z.u) * FOOT_W)
@@ -77,7 +77,7 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
       break
     }
     case 'back': {
-      const p = shape.point(0, 1, shape.wallPhi(0, z.h))
+      const p = shape.point(0, 1, shape.wallPhi(0, 1, z.h))
       out.set(X(p.x) - LIFT - 0.001, z.h, 0)
       break
     }
@@ -87,14 +87,14 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
       let hi = U_TIP
       for (let i = 0; i < 24; i++) {
         const mid = (lo + hi) / 2
-        if (shape.crown(mid) > z.h) lo = mid
+        if (shape.crown(mid) + shape.lift(mid) > z.h) lo = mid
         else hi = mid
       }
       out.set(X(lo) + LIFT + 0.001, z.h, shape.centre(lo) * FOOT_W)
       break
     }
     case 'inside':
-      out.set(X(z.u), z.h, z.v * FOOT_W)
+      out.set(X(z.u), z.h + shape.lift(z.u), z.v * FOOT_W)
       break
   }
   out.y += geo.insoleY
@@ -112,7 +112,9 @@ export interface SkateMaterials {
   lace: THREE.MeshStandardMaterial
   /** Urban shells and the sole plate. */
   plastic: THREE.MeshStandardMaterial
-  frame: THREE.MeshStandardMaterial
+  /** Anodised frame plates, bridge and spokes: brushed metal under a dyed finish. */
+  frame: THREE.MeshPhysicalMaterial
+  /** Bare polished aluminium: machined edges, bolts, eyelets and bearings. */
   bolt: THREE.MeshStandardMaterial
   wheel: THREE.MeshPhysicalMaterial
   hub: THREE.MeshStandardMaterial
@@ -130,7 +132,11 @@ export interface SkateColors {
 const UPPER = '#e9ecf0'
 const FABRIC = '#15181c'
 
-export function makeSkateMaterials(c: SkateColors): { mats: SkateMaterials; dispose: () => void } {
+/** Anodising darkens the dye a little compared with the flat colour token. */
+const ANODISED = 0.82
+
+/** `lite` drops the costlier shader features (brushed anisotropy, sheen) for weak devices. */
+export function makeSkateMaterials(c: SkateColors, lite = false): { mats: SkateMaterials; dispose: () => void } {
   const twill = makeTwillTexture()
   twill.wrapS = twill.wrapT = THREE.RepeatWrapping
   twill.repeat.set(140, 140)
@@ -152,10 +158,27 @@ export function makeSkateMaterials(c: SkateColors): { mats: SkateMaterials; disp
     fabric: new THREE.MeshStandardMaterial({ color: c.fabric ?? FABRIC, roughness: 0.92, metalness: 0 }),
     lace: new THREE.MeshStandardMaterial({ color: upper, roughness: 0.7, metalness: 0 }),
     plastic: new THREE.MeshStandardMaterial({ color: c.carbon, roughness: 0.5, metalness: 0 }),
-    // Satin anodised aluminium.
-    frame: new THREE.MeshStandardMaterial({ color: c.frame, roughness: 0.3, metalness: 0.9 }),
-    bolt: new THREE.MeshStandardMaterial({ color: '#c9d0d8', roughness: 0.22, metalness: 1 }),
-    wheel: new THREE.MeshPhysicalMaterial({ color: c.wheel, roughness: 0.48, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    // Anodised 7075: dyed metal with brushing marks running along the frame.
+    frame: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(c.frame).multiplyScalar(ANODISED),
+      roughness: 0.3,
+      metalness: 1,
+      anisotropy: lite ? 0 : 0.65,
+      clearcoat: lite ? 0 : 0.25,
+      clearcoatRoughness: 0.2,
+    }),
+    bolt: new THREE.MeshStandardMaterial({ color: '#d4dae1', roughness: 0.16, metalness: 1 }),
+    // Soft urethane: a faint sheen at grazing angles reads as a slightly translucent tyre.
+    wheel: new THREE.MeshPhysicalMaterial({
+      color: c.wheel,
+      roughness: 0.55,
+      metalness: 0,
+      sheen: lite ? 0 : 0.8,
+      sheenRoughness: 0.5,
+      sheenColor: '#ffffff',
+      clearcoat: lite ? 0 : 0.2,
+      clearcoatRoughness: 0.4,
+    }),
     hub: new THREE.MeshStandardMaterial({ color: c.hub, roughness: 0.35, metalness: 0.6 }),
   }
   return {
@@ -170,7 +193,7 @@ export function makeSkateMaterials(c: SkateColors): { mats: SkateMaterials; disp
 export function setSkateColors(mats: SkateMaterials, c: SkateColors) {
   mats.carbon.color.set(c.carbon)
   mats.plastic.color.set(c.carbon)
-  mats.frame.color.set(c.frame)
+  mats.frame.color.set(c.frame).multiplyScalar(ANODISED)
   mats.wheel.color.set(c.wheel)
   mats.hub.color.set(c.hub)
   mats.upper.color.set(c.upper ?? UPPER)
@@ -216,6 +239,7 @@ export function buildSkate(
   const metalParts: THREE.BufferGeometry[] = []
   const darkParts: THREE.BufferGeometry[] = []
   const laceParts: THREE.BufferGeometry[] = []
+  const soleParts: THREE.BufferGeometry[] = []
   /** Small parts in the frame's anodised colour. */
   const accentParts: THREE.BufferGeometry[] = []
   /** A point on the boot surface in skate coordinates. */
@@ -235,21 +259,73 @@ export function buildSkate(
   boot.castShadow = true
   group.add(boot)
 
-  // Sole plate, a little proud of the shell so it reads as its own part.
-  const soleOutline = offsetOutline(lastOutline(FOOT_L, FOOT_W), 0.0012)
-  const solePts = new THREE.SplineCurve(soleOutline.map(([u, v]) => new THREE.Vector2(u - BOOT_CENTRE * FOOT_L, -s * v))).getPoints(lite ? 48 : 96)
-  const soleTop = iy - SOLE + 0.002
-  const soleG = new THREE.ExtrudeGeometry(new THREE.Shape(solePts), {
-    depth: soleTop - geo.frameTop,
-    curveSegments: 4,
-    bevelEnabled: true,
-    bevelThickness: 0.0008,
-    bevelSize: 0.0008,
-    bevelSegments: 1,
-  })
-  soleG.rotateX(-Math.PI / 2)
-  soleG.translate(0, geo.frameTop, 0)
-  group.add(new THREE.Mesh(soleG, mats.plastic))
+  // Sole plate, traced from the shell's bottom edge and a little proud of it, so it reads as its
+  // own part. It bends with the toe spring; the heel pitch thickens it at the back.
+  {
+    const n = lite ? 40 : 80
+    const us = Array.from({ length: n + 1 }, (_, i) => (U_TIP * (1 - Math.cos((Math.PI * i) / n))) / 2)
+    const edge = (u: number, side: number): readonly [number, number] => {
+      const p = shape.point(u, side, 0)
+      return [p.x * FOOT_L, p.z * FOOT_W]
+    }
+    const rim = offsetOutline([...us.slice(0, -1).map((u) => edge(u, 1)), ...us.slice(1).reverse().map((u) => edge(u, -1))], 0.0014)
+    const soleTop = iy - SOLE + 0.002
+    const depth = soleTop - geo.frameTop
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(rim.map(([x, v]) => new THREE.Vector2(x - BOOT_CENTRE * FOOT_L, -s * v))), {
+      depth,
+      curveSegments: 1,
+      bevelEnabled: true,
+      bevelThickness: 0.0008,
+      bevelSize: 0.0008,
+      bevelSegments: 1,
+    })
+    g.rotateX(-Math.PI / 2)
+    const pos = g.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i) / FOOT_L + BOOT_CENTRE
+      const y = pos.getY(i)
+      pos.setY(i, geo.frameTop + y + (y > depth / 2 ? shape.lift(u) : shape.spring(u)))
+    }
+    g.computeVertexNormals()
+    soleParts.push(g)
+  }
+
+  /* ---------- stitched seam where the carbon meets the upper ---------- */
+  if (!urban) {
+    const stitchG = new THREE.BoxGeometry(1, 1, 1)
+    const SPACING = 0.0036
+    for (const side of [-1, 1]) {
+      let run = 0
+      let prev: THREE.Vector3 | undefined
+      const steps = lite ? 160 : 320
+      for (let i = 0; i <= steps; i++) {
+        const u = 0.1 + ((0.965 - 0.1) * i) / steps
+        // Around the heel the carbon runs right up to the collar: no seam there.
+        if (shape.wrap(u) > shape.collar(u) - 0.006) {
+          prev = undefined
+          continue
+        }
+        const phi = shape.wrapPhi(u)
+        const p = at(u, side, phi)
+        if (prev) run += p.distanceTo(prev)
+        prev = p
+        if (run < SPACING) continue
+        run = 0
+        const t = at(u + 0.002, side, shape.wrapPhi(u + 0.002)).sub(p).normalize()
+        const nrm = normalAt(u, side, phi)
+        nrm.addScaledVector(t, -nrm.dot(t)).normalize()
+        // Just below the line, on the carbon side, slightly raised.
+        const down = new THREE.Vector3().crossVectors(t, nrm)
+        if (down.y > 0) down.negate()
+        if (new THREE.Vector3().crossVectors(t, down).dot(nrm) < 0) t.negate()
+        const m = new THREE.Matrix4()
+          .makeBasis(t.clone().multiplyScalar(0.0024), down.clone().multiplyScalar(0.0006), nrm.clone().multiplyScalar(0.0005))
+          .setPosition(p.clone().addScaledVector(down, 0.0016).addScaledVector(nrm, 0.0002))
+        laceParts.push(stitchG.clone().applyMatrix4(m))
+      }
+    }
+    stitchG.dispose()
+  }
 
   /* ---------- padded collar around the ankle opening ---------- */
   {
@@ -313,7 +389,7 @@ export function buildSkate(
     const pairs = 6
     const u0 = urban ? 0.47 : 0.44
     const u1 = urban ? 0.72 : 0.71
-    const eyeG = new THREE.TorusGeometry(0.0027, 0.0009, lite ? 4 : 6, lite ? 8 : 12)
+    const eyeG = new THREE.TorusGeometry(0.0027, 0.0009, 4, lite ? 8 : 10)
     const rows: THREE.Vector3[][] = []
     for (let i = 0; i < pairs; i++) {
       const u = u0 + ((u1 - u0) * i) / (pairs - 1)
@@ -345,7 +421,7 @@ export function buildSkate(
   /* ---------- ankle strap and buckle ---------- */
   {
     const wall = (u: number, side: number, h: number) => {
-      const phi = shape.wallPhi(u, h)
+      const phi = shape.wallPhi(u, side, h)
       return at(u, side, phi).addScaledVector(normalAt(u, side, phi), 0.0024)
     }
     const rim = (u: number, side: number) => at(u, side, PHI_COLLAR).add(new THREE.Vector3(0, urban ? 0.012 : 0.0105, s * side * 0.004))
@@ -388,110 +464,139 @@ export function buildSkate(
     // Cuff pivots over the ankle bones.
     const rivetG = new THREE.CylinderGeometry(0.008, 0.008, 0.003, 16)
     for (const side of [-1, 1]) {
-      const phi = shape.wallPhi(0.17, 0.072)
+      const phi = shape.wallPhi(0.17, side, 0.072)
       const nrm = normalAt(0.17, side, phi)
       metalParts.push(placed(rivetG, at(0.17, side, phi).addScaledVector(nrm, 0.001), nrm, new THREE.Vector3(0, 1, 0)))
     }
     rivetG.dispose()
   }
 
-  /* ---------- frame: one-piece box section with slotted side plates ---------- */
-  const fo = frameOutline(geo.wheelX, geo.wheelR, geo.frameTop, 'slots')
+  /* ---------- frame: machined plates with a truss of pockets, a bridge and two mount towers ---------- */
+  const halfMount = urban ? 0.0835 : 0.0975
+  const fo = frameOutline(geo.wheelX, geo.wheelR, geo.frameTop, [-halfMount, halfMount])
   const plate = new THREE.Shape(fo.outer.map(([x, y]) => new THREE.Vector2(x, y)))
   for (const h of fo.holes) plate.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))))
-  const RAIL = 0.0036
-  const railG = new THREE.ExtrudeGeometry(plate, {
-    depth: RAIL,
-    curveSegments: lite ? 4 : 8,
-    bevelEnabled: true,
-    bevelThickness: 0.0009,
-    bevelSize: 0.0009,
-    bevelSegments: lite ? 1 : 2,
-  })
+  // Thin walls with one flat chamfer on every edge. The faces stay anodised; the chamfers and
+  // pocket walls are bare polished metal, like a CNC'd frame with diamond-cut edges.
+  const RAIL = 0.0028
+  const CHAMFER = 0.0007
+  const railG = new THREE.ExtrudeGeometry(plate, { depth: RAIL, curveSegments: 1, bevelEnabled: true, bevelThickness: CHAMFER, bevelSize: CHAMFER, bevelSegments: 1 })
+  const [railFaces, railEdges] = splitGroups(railG)
+  railG.dispose()
   const gap = 0.0125 + 0.001 // half the wheel width plus clearance
-  const outerZ = gap + RAIL
+  const outerFace = gap + RAIL + CHAMFER
+  const bothSides = (g: THREE.BufferGeometry) => {
+    const m = mergeAt(g, [
+      [0, 0, gap],
+      [0, 0, -gap - RAIL],
+    ])
+    g.dispose()
+    return m
+  }
   const first = geo.wheelX[0]
   const last = geo.wheelX[geo.wheelX.length - 1]
-  // Bridge joining the side plates along the top.
-  const nb = lite ? 16 : 36
+  // A narrow bridge joins the plates along the top, rising with them into the towers.
+  const nb = lite ? 24 : 56
   const bridgePath = Array.from({ length: nb + 1 }, (_, i) => {
     const x = first + ((last - first) * i) / nb
-    return new THREE.Vector3(x, fo.topAt(x) - 0.0016, 0)
+    return new THREE.Vector3(x, fo.topAt(x) - 0.0014, 0)
   })
   const bridgeG = sweep(
     bridgePath,
     bridgePath.map(() => new THREE.Vector3(0, 1, 0)),
-    bridgePath.map(() => 0.0016),
-    bridgePath.map(() => outerZ),
+    bridgePath.map(() => 0.0014),
+    bridgePath.map(() => gap + RAIL * 0.5),
     8,
     8,
   )
-  // Short mount bosses under the boot's two bolts.
-  const halfMount = urban ? 0.0835 : 0.0975
-  const bossShape = roundedRect(0.034, outerZ * 2, 0.007)
-  const mounts = [-halfMount, halfMount].map((x) => {
-    const base = fo.topAt(x) - 0.003
-    const g = new THREE.ExtrudeGeometry(bossShape, { depth: geo.frameTop - base + 0.0005, curveSegments: 4, bevelEnabled: false })
-    g.rotateX(-Math.PI / 2)
-    g.translate(x, base, 0)
-    return g
+  // Wide, chamfered mounting pads on top of the towers, under the boot's two bolts.
+  const PAD = 0.0022
+  const padG = new THREE.ExtrudeGeometry(roundedRect(0.036, 0.042, 0.006), {
+    depth: PAD,
+    curveSegments: lite ? 2 : 4,
+    bevelEnabled: true,
+    bevelThickness: CHAMFER * 0.8,
+    bevelSize: CHAMFER * 0.8,
+    bevelSegments: 1,
   })
-  const axleBossG = new THREE.CylinderGeometry(fo.boss * 0.8, fo.boss * 0.8, 0.0026, lite ? 16 : 28)
-  axleBossG.rotateX(Math.PI / 2)
-  const boltG = new THREE.CylinderGeometry(fo.boss * 0.42, fo.boss * 0.42, 0.0024, 6)
-  boltG.rotateX(Math.PI / 2)
-  const axleBosses: [number, number, number][] = []
+  padG.rotateX(-Math.PI / 2)
+  const [padFaces, padEdges] = splitGroups(padG)
+  padG.dispose()
+  const padsAt: [number, number, number][] = [-halfMount, halfMount].map((x) => [x, geo.frameTop - PAD - CHAMFER * 0.8, 0])
+  // Axles: socket-head bolts sitting flush in a polished counterbore, with spacers to the bearings.
+  const ringG = new THREE.TorusGeometry(fo.boss * 0.56, 0.0007, 4, lite ? 14 : 22)
+  const headG = new THREE.CylinderGeometry(fo.boss * 0.42, fo.boss * 0.42, 0.0011, lite ? 12 : 20).rotateX(Math.PI / 2)
+  const socketG = new THREE.CylinderGeometry(fo.boss * 0.17, fo.boss * 0.17, 0.0008, 6).rotateX(Math.PI / 2)
+  const spacerLen = gap - CHAMFER - 0.012
+  const spacerG = new THREE.CylinderGeometry(0.0055, 0.0055, spacerLen, lite ? 10 : 16).rotateX(Math.PI / 2)
   for (const [ax, ay] of fo.axles) {
     for (const side of [-1, 1]) {
-      const z = side * (outerZ + 0.0014)
-      axleBosses.push([ax, ay, z])
-      metalParts.push(boltG.clone().translate(ax, ay, z + side * 0.0019))
+      metalParts.push(ringG.clone().translate(ax, ay, side * (outerFace + 0.0001)))
+      metalParts.push(headG.clone().translate(ax, ay, side * (outerFace - 0.0001)))
+      darkParts.push(socketG.clone().translate(ax, ay, side * (outerFace + 0.0004)))
+      metalParts.push(spacerG.clone().translate(ax, ay, side * (0.012 + spacerLen / 2)))
     }
   }
-  // Plates, bridge and bosses: one aluminium mesh. The extrusions are non-indexed, so the rest follow suit.
+  for (const g of [ringG, headG, socketG, spacerG]) g.dispose()
   const frameG = mergeGeometries([
-    mergeAt(railG, [
-      [0, 0, gap],
-      [0, 0, -outerZ],
-    ]),
+    bothSides(railFaces),
     bridgeG.toNonIndexed(),
-    ...mounts,
-    mergeAt(axleBossG, axleBosses).toNonIndexed(),
+    mergeAt(padFaces, padsAt),
     ...accentParts.map((g) => g.toNonIndexed()),
   ])
-  accentParts.forEach((g) => g.dispose())
-  railG.dispose()
-  bridgeG.dispose()
-  mounts.forEach((g) => g.dispose())
-  axleBossG.dispose()
-  boltG.dispose()
+  const edgesG = mergeGeometries([bothSides(railEdges), mergeAt(padEdges, padsAt)])
+  for (const g of [bridgeG, padFaces, padEdges, ...accentParts]) g.dispose()
   const frame = new THREE.Mesh(frameG, mats.frame)
   frame.castShadow = true
   group.add(frame)
 
-  /* ---------- wheels: narrow bullet-profile tyres on spoked hubs ---------- */
+  /* ---------- wheels: soft bullet-profile urethane on thin spoked hubs ---------- */
   const R = geo.wheelR
   const hw = 0.012
-  const prof: THREE.Vector2[] = [new THREE.Vector2(0.024, -hw)]
+  const hubR = R * 0.58
+  const prof: THREE.Vector2[] = [new THREE.Vector2(hubR, -hw)]
   const steps = lite ? 10 : 16
   for (let i = 0; i <= steps; i++) {
     const t = -1 + (2 * i) / steps
     // Pointed at the centre line, like a race wheel.
     prof.push(new THREE.Vector2(R - 0.011 * Math.abs(t) ** 1.7, t * hw))
   }
-  prof.push(new THREE.Vector2(0.024, hw))
-  const tyreG = new THREE.LatheGeometry(prof, lite ? 28 : 48)
-  tyreG.rotateX(Math.PI / 2)
-  const hubG = new THREE.CylinderGeometry(0.025, 0.025, 0.025, lite ? 14 : 24)
-  hubG.rotateX(Math.PI / 2)
-  const spokeG = new THREE.BoxGeometry(0.044, 0.005, 0.026)
+  prof.push(new THREE.Vector2(hubR, hw))
+  const segs = lite ? 28 : 44
+  const tyreG = new THREE.LatheGeometry(prof, segs).rotateX(Math.PI / 2)
+  // The hub: a thin rim the urethane is poured onto, a bearing in the middle, spokes between.
+  const rimG = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(hubR - 0.003, -0.0105),
+      new THREE.Vector2(hubR + 0.0002, -0.0105),
+      new THREE.Vector2(hubR + 0.0002, 0.0105),
+      new THREE.Vector2(hubR - 0.003, 0.0105),
+      new THREE.Vector2(hubR - 0.003, -0.0105),
+    ],
+    segs,
+  ).rotateX(Math.PI / 2)
+  const housingG = new THREE.CylinderGeometry(0.0125, 0.0125, 0.017, lite ? 14 : 24).rotateX(Math.PI / 2)
+  const raceG = new THREE.TorusGeometry(0.0098, 0.0013, 4, lite ? 12 : 18)
+  const innerG = new THREE.CylinderGeometry(0.0062, 0.0062, 0.0176, lite ? 10 : 16).rotateX(Math.PI / 2)
   const axles = geo.wheelX.map((wx): [number, number, number] => [wx, R, 0])
   const tyresG = mergeAt(tyreG, axles)
-  darkParts.unshift(mergeAt(hubG, axles))
-  const spokesG = mergeGeometries([0, 1, 2, 3, 4].map((k) => spokeG.clone().rotateZ((k * Math.PI) / 5)))
-  tyreG.dispose()
-  hubG.dispose()
-  spokeG.dispose()
+  darkParts.unshift(mergeAt(rimG, axles), mergeAt(housingG, axles))
+  for (const [x, y] of axles) for (const side of [-1, 1]) metalParts.push(raceG.clone().translate(x, y, side * 0.0086))
+  metalParts.push(mergeAt(innerG, axles))
+  // Six thin spokes a side, the two sides offset so they read as a lattice.
+  const spokeLen = hubR - 0.003 - 0.0125 + 0.002
+  const spokeG = new THREE.BoxGeometry(0.0026, spokeLen, 0.004).translate(0, 0.0125 - 0.001 + spokeLen / 2, 0)
+  const spokesG = mergeGeometries(
+    [-1, 1].flatMap((side) =>
+      [0, 1, 2, 3, 4, 5].map((k) =>
+        spokeG
+          .clone()
+          .rotateZ((k * Math.PI) / 3 + (side * Math.PI) / 12)
+          .translate(0, 0, side * 0.0052),
+      ),
+    ),
+  )
+  for (const g of [tyreG, rimG, housingG, raceG, innerG, spokeG]) g.dispose()
   const tyres = new THREE.Mesh(tyresG, mats.wheel)
   tyres.castShadow = true
   group.add(tyres)
@@ -504,14 +609,16 @@ export function buildSkate(
 
   /* ---------- merged small parts ---------- */
   const fabricG = mergeGeometries(fabricParts)
-  const metalG = mergeGeometries(metalParts)
+  // Polished metal: frame edges (non-indexed extrusions) plus the small turned parts.
+  const metalG = mergeGeometries([edgesG, ...metalParts.map((g) => g.toNonIndexed())])
   const darkG = mergeGeometries(darkParts)
   const laceG = mergeGeometries(laceParts)
-  for (const g of [...fabricParts, ...metalParts, ...darkParts, ...laceParts]) g.dispose()
+  const soleG = mergeGeometries(soleParts)
+  for (const g of [...fabricParts, ...metalParts, ...darkParts, ...laceParts, ...soleParts, edgesG]) g.dispose()
   const fabric = new THREE.Mesh(fabricG, mats.fabric)
   fabric.name = 'padding'
   fabric.castShadow = true
-  group.add(fabric, new THREE.Mesh(metalG, mats.bolt), new THREE.Mesh(darkG, mats.hub), new THREE.Mesh(laceG, mats.lace))
+  group.add(new THREE.Mesh(soleG, mats.plastic), fabric, new THREE.Mesh(metalG, mats.bolt), new THREE.Mesh(darkG, mats.hub), new THREE.Mesh(laceG, mats.lace))
 
   track(shell, soleG, frameG, tyresG, spokesG, fabricG, metalG, darkG, laceG)
   return { group, spokes }
@@ -656,6 +763,29 @@ function sweep(path: THREE.Vector3[], normals: THREE.Vector3[], rn: number[], rb
   g.setIndex(idx)
   g.computeVertexNormals()
   return g
+}
+
+/** Splits a non-indexed geometry into one geometry per material index (for extrusions: faces, then edges). */
+function splitGroups(g: THREE.BufferGeometry): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = []
+  const byMaterial = new Map<number, { start: number; count: number }[]>()
+  for (const gr of g.groups) byMaterial.set(gr.materialIndex ?? 0, [...(byMaterial.get(gr.materialIndex ?? 0) ?? []), gr])
+  for (const [mi, ranges] of [...byMaterial].sort((a, b) => a[0] - b[0])) {
+    const part = new THREE.BufferGeometry()
+    for (const [name, attr] of Object.entries(g.attributes)) {
+      const a = attr as THREE.BufferAttribute
+      const arr = new Float32Array(ranges.reduce((n, r) => n + r.count, 0) * a.itemSize)
+      let o = 0
+      for (const r of ranges) {
+        const chunk = (a.array as Float32Array).subarray(r.start * a.itemSize, (r.start + r.count) * a.itemSize)
+        arr.set(chunk, o)
+        o += chunk.length
+      }
+      part.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize))
+    }
+    out[mi] = part
+  }
+  return out
 }
 
 function roundedRect(w: number, d: number, r: number): THREE.Shape {

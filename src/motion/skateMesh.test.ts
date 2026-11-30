@@ -32,7 +32,8 @@ describe('skate mesh', () => {
   it.each(SETUPS)('%s %s stays within its triangle and draw-call budget', (setup, kind) => {
     const full = triangles(buildSkate(geoFor(setup, kind), 1, mats, noop).group)
     const lite = triangles(buildSkate(geoFor(setup, kind), 1, mats, noop, true).group)
-    expect(full.tris).toBeLessThan(30_000)
+    // The machined frame (truss pockets with polished chamfers) and spoked hubs are most of the budget.
+    expect(full.tris).toBeLessThan(34_000)
     expect(lite.tris).toBeLessThan(full.tris * 0.6)
     expect(full.draws).toBeLessThanOrEqual(16)
   })

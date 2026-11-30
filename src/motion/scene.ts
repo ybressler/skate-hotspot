@@ -197,7 +197,7 @@ export class SkaterScene {
       joint: new THREE.MeshStandardMaterial({ color: colors.body, roughness: 0.78, metalness: 0 }),
     }
     Object.values(this.mats).forEach((m) => this.track(m))
-    const sm = makeSkateMaterials(colors)
+    const sm = makeSkateMaterials(colors, this.lite)
     this.skateMats = sm.mats
     this.track({ dispose: sm.dispose })
     this.heatColors = colors.heat.map((c) => new THREE.Color(c))
