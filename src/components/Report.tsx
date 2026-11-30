@@ -351,7 +351,7 @@ function Empty({ side, otherCount, onSwitchSide }: { side: Side; otherCount: num
   return (
     <div className="empty">
       <h2 className="empty-title">Where does the {sideName(side)} skate hurt?</h2>
-      <p>Tap the spot on the drawing. Each mark asks what it feels like and when, and the plan builds from there.</p>
+      <p>Tap the spot on the skate. Each mark asks what it feels like and when, and the plan builds from there.</p>
       {otherCount > 0 && (
         <button type="button" className="btn btn-quiet" onClick={onSwitchSide}>
           See the {side === 'R' ? 'left' : 'right'} skate ({otherCount} mark{otherCount > 1 ? 's' : ''})

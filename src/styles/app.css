@@ -41,10 +41,30 @@ a {
   color: var(--cobalt);
   text-underline-offset: 2px;
 }
+/* An outline, not a box-shadow, so components that set their own shadow keep a visible ring. */
 :focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+.skip-link {
+  position: absolute;
+  left: var(--space-4);
+  top: calc(env(safe-area-inset-top, 0px) + var(--space-2));
+  z-index: 50;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--r-2);
+  background: var(--text);
+  color: var(--panel);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus-visible {
+  transform: none;
+}
+/* The skip target is focused by script only; it doesn't need a ring around the whole section. */
+#content:focus {
   outline: none;
-  box-shadow: var(--focus);
-  border-radius: var(--r-1);
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -169,7 +189,7 @@ a {
   display: inline-grid;
   place-items: center;
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
 }
 
 .example-bar {
@@ -272,7 +292,8 @@ a {
 /* Phones: one step at a time */
 @media (max-width: 859.98px) {
   .app {
-    padding-block-end: calc(84px + env(safe-area-inset-bottom, 0px));
+    /* Room for the fixed step bar, which grows with the text size. */
+    padding-block-end: calc(60px + 1.5rem + env(safe-area-inset-bottom, 0px));
   }
   .app[data-pane='mark'] .pane-setup,
   .app[data-pane='mark'] .pane-plan,
@@ -291,7 +312,7 @@ a {
     order: 3;
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6em), 1fr));
   }
   .view-btn {
     padding: 7px 6px;
@@ -335,7 +356,7 @@ a {
   bottom: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
   background: color-mix(in srgb, var(--panel) 92%, transparent);
@@ -349,9 +370,12 @@ a {
   border-radius: var(--r-2);
   min-height: 48px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 2px var(--space-2);
+  line-height: 1.2;
+  text-align: center;
   font-weight: 600;
   font-size: var(--step--1);
   color: var(--text-2);
@@ -364,8 +388,8 @@ a {
 .tabbar-n {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  width: 20px;
-  height: 20px;
+  width: 1.8em;
+  height: 1.8em;
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
@@ -478,13 +502,17 @@ a {
 }
 
 .segmented {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* 1px gaps over the border colour draw the dividers, so segments can wrap with large text. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  background: var(--line-strong);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-2);
   overflow: hidden;
 }
 .seg {
+  flex: 1 1 5.5em;
   border: 0;
   background: var(--panel);
   padding: 9px 6px;
@@ -493,8 +521,9 @@ a {
   cursor: pointer;
   min-height: 40px;
 }
-.seg + .seg {
-  border-left: 1px solid var(--line-strong);
+/* The group clips its corners, so the ring sits inside the segment. */
+.seg:focus-visible {
+  outline-offset: -4px;
 }
 .seg.is-on[data-sev='1'] {
   background: var(--heat-1);
@@ -502,11 +531,11 @@ a {
 }
 .seg.is-on[data-sev='2'] {
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
 }
 .seg.is-on[data-sev='3'] {
   background: var(--heat-3);
-  color: #fff;
+  color: var(--panel);
 }
 
 .input {
@@ -536,7 +565,7 @@ a {
   top: 10px;
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   pointer-events: none;
 }
 .input-err {
@@ -616,7 +645,7 @@ select.input {
 .count {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .count.is-done {
@@ -648,19 +677,25 @@ select.input {
   gap: 6px;
 }
 .size-card dl > div {
-  display: grid;
-  grid-template-columns: 7.5rem 1fr;
-  gap: var(--space-2);
+  /* Label beside value; the value drops below when the text is enlarged. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
   align-items: baseline;
+}
+.size-card dt {
+  flex: 0 0 7.5rem;
 }
 .size-card dt {
   font-size: var(--step--2);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-3);
+  color: var(--text-2);
   font-weight: 600;
 }
 .size-card dd {
+  flex: 1 1 6rem;
+  min-width: 0;
   margin: 0;
   font-family: var(--font-data);
   font-size: var(--step--1);
@@ -786,7 +821,7 @@ input[type='range'] {
   display: flex;
   justify-content: space-between;
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   margin-top: -2px;
 }
 .gauge-value b {
@@ -811,7 +846,10 @@ input[type='range'] {
   flex-wrap: wrap;
 }
 .tabs {
+  /* Wraps onto a second row at 320 px or with large text instead of widening the page. */
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   background: var(--panel-2);
   border: 1px solid var(--line);
@@ -819,6 +857,8 @@ input[type='range'] {
   padding: 3px;
 }
 .tab {
+  flex: 1 0 auto;
+  justify-content: center;
   border: 0;
   background: transparent;
   border-radius: 6px;
@@ -846,12 +886,12 @@ input[type='range'] {
   display: inline-grid;
   place-items: center;
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
   padding-inline: 4px;
 }
 .sheet-hint {
   font-size: var(--step--1);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .sheet-main {
   border-radius: var(--r-2);
@@ -896,7 +936,10 @@ input[type='range'] {
 .thumb-label {
   position: absolute;
   left: 6px;
+  right: 6px;
   top: 4px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
   font-size: var(--step--2);
   font-weight: 700;
   text-transform: uppercase;
@@ -922,8 +965,8 @@ input[type='range'] {
 .dw-zone.is-interactive:focus-visible .dw-zone-dot {
   fill: var(--cobalt);
 }
+/* Drawing spots show focus with their own ring (above), not a box outline. */
 .dw-zone:focus-visible {
-  box-shadow: none;
   outline: none;
 }
 .dw-zone.is-interactive:focus-visible .dw-pain circle:first-of-type {
@@ -1065,7 +1108,7 @@ input[type='range'] {
   font-family: var(--font-data);
   font-weight: 400;
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .both-main {
   display: grid;
@@ -1086,11 +1129,11 @@ input[type='range'] {
   color: var(--cobalt-ink);
 }
 .both-empty {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--step--1);
 }
 .both-go {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--step-1);
 }
 
@@ -1182,7 +1225,7 @@ input[type='range'] {
   text-transform: none;
   letter-spacing: 0;
   font-weight: 400;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .editor-foot {
   display: flex;
@@ -1195,7 +1238,7 @@ input[type='range'] {
   text-transform: uppercase;
   letter-spacing: 0.09em;
   font-weight: 700;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .eyebrow-cobalt {
   color: var(--cobalt-ink);
@@ -1208,6 +1251,7 @@ input[type='range'] {
 }
 .report-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--space-3);
@@ -1219,6 +1263,7 @@ input[type='range'] {
 }
 .complete-bar {
   width: 160px;
+  max-width: 100%;
   height: 5px;
   border-radius: 3px;
   background: var(--ice-2);
@@ -1318,7 +1363,7 @@ input[type='range'] {
 .log-side {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .steps {
@@ -1333,7 +1378,7 @@ input[type='range'] {
 .steps li::marker {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .meta {
   display: flex;
@@ -1353,6 +1398,12 @@ input[type='range'] {
   background: var(--cobalt);
   color: var(--panel);
   border-color: var(--cobalt);
+}
+.next .caution {
+  /* On the cobalt wash the warning colour is too faint; state is carried by the bar instead. */
+  color: var(--text);
+  border-left: 3px solid var(--warn);
+  padding-left: var(--space-3);
 }
 .caution {
   font-size: var(--step--1);
@@ -1379,11 +1430,11 @@ input[type='range'] {
 }
 .conf-strong {
   background: var(--heat-3);
-  color: #fff;
+  color: var(--panel);
 }
 .conf-likely {
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
 }
 .conf-possible {
   background: var(--warn-wash);
@@ -1422,7 +1473,7 @@ input[type='range'] {
 .finding-rank {
   font-family: var(--font-data);
   font-size: var(--step--1);
-  color: var(--text-3);
+  color: var(--text-2);
   width: 1.4em;
   text-align: center;
 }
@@ -1495,7 +1546,7 @@ input[type='range'] {
 }
 .w-for {
   background: var(--heat-wash);
-  color: var(--heat-3);
+  color: var(--danger);
 }
 .w-against {
   background: var(--ok-wash);
@@ -1592,7 +1643,7 @@ input[type='range'] {
 }
 .plan-for {
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .empty {
@@ -1618,7 +1669,7 @@ input[type='range'] {
 
 .fineprint {
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   line-height: 1.5;
   max-width: 60ch;
 }

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { Question } from '../domain/questions'
+import { onRadioGroupKeyDown, radioTabIndex } from './roving'
 
 interface Props {
   q: Question
@@ -11,7 +12,8 @@ interface Props {
 }
 
 export function QuestionControl({ q, value, onChange, context, compact }: Props) {
-  const id = `q-${q.id.replace(/\W/g, '-')}`
+  // The same question can appear twice (Details and the fix plan), so ids must be unique per instance.
+  const id = `q${useId().replace(/:/g, '')}`
   const label = (
     <span className="q-label" id={`${id}-label`}>
       {q.label}
@@ -31,8 +33,8 @@ export function QuestionControl({ q, value, onChange, context, compact }: Props)
       {q.help && !compact && <p className="q-help">{q.help}</p>}
 
       {q.kind === 'choice' && (
-        <div className="chips" role="radiogroup" aria-labelledby={`${id}-label`}>
-          {q.options.map((o) => {
+        <div className="chips" role="radiogroup" aria-labelledby={`${id}-label`} onKeyDown={onRadioGroupKeyDown}>
+          {q.options.map((o, i) => {
             const on = value === o.value
             return (
               <button
@@ -40,6 +42,7 @@ export function QuestionControl({ q, value, onChange, context, compact }: Props)
                 type="button"
                 role="radio"
                 aria-checked={on}
+                tabIndex={radioTabIndex(on, i, q.options.some((x) => x.value === value))}
                 className={`chip${on ? ' is-on' : ''}`}
                 onClick={() => onChange(on ? undefined : o.value)}
               >

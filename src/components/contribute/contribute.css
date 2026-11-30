@@ -143,7 +143,7 @@
 .contrib-count {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -283,7 +283,7 @@
   text-transform: uppercase;
   letter-spacing: 0.07em;
   font-weight: 700;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .contrib-stats dd {
   margin: 0;
@@ -362,7 +362,7 @@
   font-size: var(--step--2);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-3);
+  color: var(--text-2);
   font-weight: 700;
   white-space: nowrap;
 }
