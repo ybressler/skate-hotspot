@@ -98,6 +98,8 @@
   --m3-frame: #3556d6;
   --m3-wheel: #e9eef2;
   --m3-hub: #1b2129;
+  --m3-upper: #e9ecf0;
+  --m3-fabric: #15181c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -149,6 +151,8 @@
     --m3-frame: #5b7cff;
     --m3-wheel: #c9d3db;
     --m3-hub: #0e1216;
+    --m3-upper: #e3e8ee;
+    --m3-fabric: #101317;
   }
 }
 
@@ -200,4 +204,6 @@
   --m3-frame: #5b7cff;
   --m3-wheel: #c9d3db;
   --m3-hub: #0e1216;
+  --m3-upper: #e3e8ee;
+  --m3-fabric: #101317;
 }
