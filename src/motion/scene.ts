@@ -5,6 +5,7 @@ import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
 import { BODY, DEFAULT_GEO, type Geo, type Pose, type Vec3 } from './kinematics'
 import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal, type SkateMaterials } from './skateMesh'
+import { lowPower } from './lowPower'
 import type { ZoneLoad } from './load'
 
 export interface SceneColors {
@@ -82,9 +83,10 @@ export class SkaterScene {
   constructor(container: HTMLElement, colors: SceneColors, geo: Geo = DEFAULT_GEO) {
     this.container = container
     this.geo = geo
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    this.renderer.shadowMap.enabled = true
+    const lite = lowPower()
+    this.renderer = new THREE.WebGLRenderer({ antialias: !lite, alpha: false, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 2))
+    this.renderer.shadowMap.enabled = !lite
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.NeutralToneMapping
     this.renderer.domElement.className = 'm3-canvas'

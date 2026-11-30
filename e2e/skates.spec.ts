@@ -21,6 +21,7 @@ test('switching between Bont speed boots and urban skates', async ({ app }) => {
 })
 
 test('pain on one foot shows the fault on that skate in the motion lab', async ({ app, page }) => {
+  test.slow() // 3D in a software renderer
   await app.open()
   await app.startFresh()
   await app.view('Inside')

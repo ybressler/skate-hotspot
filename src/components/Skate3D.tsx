@@ -8,6 +8,7 @@ import type { PainMark, ZoneId } from '../domain/types'
 import { ZONES, type ViewId } from '../domain/zones'
 import { geoFor } from '../motion/kinematics'
 import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal } from '../motion/skateMesh'
+import { lowPower } from '../motion/lowPower'
 import './skate3d.css'
 
 interface Props {
@@ -70,16 +71,17 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     const layer = layerRef.current
     if (!host || !layer) return
     let renderer: THREE.WebGLRenderer
+    const lite = lowPower()
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+      renderer = new THREE.WebGLRenderer({ antialias: !lite, alpha: true })
     } catch {
       const id = requestAnimationFrame(() => setFailed(true))
       return () => cancelAnimationFrame(id)
     }
     const disposables: { dispose(): void }[] = []
     const track = (...d: { dispose(): void }[]) => disposables.push(...d)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.shadowMap.enabled = true
+    renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 2))
+    renderer.shadowMap.enabled = !lite
     renderer.shadowMap.type = THREE.PCFShadowMap
     renderer.toneMapping = THREE.NeutralToneMapping
     renderer.setClearColor(0x000000, 0)

@@ -2,6 +2,7 @@ import { expect, test } from './fixtures'
 
 /** Navigation, the 3D lab, contributing, and phone layout. */
 test('sections open from the header and from links', async ({ app, page }) => {
+  test.slow() // loads the 3D lab
   await app.open()
   await app.section('Motion lab')
   await expect(page.getByRole('heading', { name: 'Form', exact: true })).toBeVisible({ timeout: 15_000 })
@@ -12,6 +13,7 @@ test('sections open from the header and from links', async ({ app, page }) => {
 })
 
 test('the motion lab renders and follows the chosen form', async ({ app, page }) => {
+  test.slow() // 3D in a software renderer
   await app.open('#motion')
   // The 3D chunk is large and headless WebGL is software-rendered, so allow it time.
   const stage = page.getByRole('region', { name: '3D skater' })
@@ -39,6 +41,7 @@ test('sharing needs consent, then shows in your contributions', async ({ app, pa
 })
 
 test('nothing scrolls sideways on a phone', async ({ app, page }) => {
+  test.slow() // visits the 3D lab
   test.skip(!app.phone, 'phone layout only')
   const noSideScroll = async (where: string) => {
     const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
