@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
 import { BODY, DEFAULT_GEO, type Geo, type Pose, type Vec3 } from './kinematics'
+import { precompile, studioEnvironment } from './lighting'
 import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal, type SkateMaterials } from './skateMesh'
 import { lowPower } from './lowPower'
 import type { ZoneLoad } from './load'
@@ -35,12 +35,24 @@ const SPEED = 4 // m/s, visual
 
 const v3 = (p: Vec3) => new THREE.Vector3(p[0], p[1], p[2])
 const UP = new THREE.Vector3(0, 1, 0)
+const X_AXIS = new THREE.Vector3(1, 0, 0)
+/** While paused, a pulsing mark pin only needs this many frames a second. */
+const PULSE_FPS = 30
+
+// Scratch values for the frame loop, so drawing a frame allocates nothing.
+const _a = new THREE.Vector3()
+const _b = new THREE.Vector3()
+const _c = new THREE.Vector3()
+const _trunk = new THREE.Vector3()
+const _q = new THREE.Quaternion()
 
 interface SkateRig {
   group: THREE.Group
-  wheels: THREE.Group[]
+  spokes: THREE.Mesh[]
   heat: Map<ZoneId, THREE.Mesh>
   pins: Map<ZoneId, THREE.Mesh>
+  /** Each spot's position on this skate, in skate space. */
+  spots: Map<ZoneId, THREE.Vector3>
 }
 
 export class SkaterScene {
@@ -71,6 +83,15 @@ export class SkaterScene {
   private dirty = true
   private wheelAngle = 0
   private elapsed = 0
+  /** Shaders compile before the first frame; until then the loop only keeps time. */
+  private ready = false
+  private disposed = false
+  private lastDraw = 0
+  private lite: boolean
+  /** Canvas size in CSS pixels, kept by resize() so the frame loop never reads layout. */
+  private width = 0
+  private height = 0
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
   /** Called every frame with projected anchor positions (CSS pixels within the container). */
   onFrame?: (anchors: Anchor[], pose: Pose) => void
@@ -84,6 +105,7 @@ export class SkaterScene {
     this.container = container
     this.geo = geo
     const lite = lowPower()
+    this.lite = lite
     this.renderer = new THREE.WebGLRenderer({ antialias: !lite, alpha: false, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = !lite
@@ -108,6 +130,11 @@ export class SkaterScene {
     this.resizeObs = new ResizeObserver(() => this.resize())
     this.resizeObs.observe(container)
     this.resize()
+    void precompile(this.renderer, this.scene, this.camera).then(() => {
+      if (this.disposed) return
+      this.ready = true
+      this.dirty = true
+    })
     this.loop()
   }
 
@@ -118,20 +145,16 @@ export class SkaterScene {
     scene.background = new THREE.Color(colors.bg)
     scene.fog = new THREE.Fog(colors.bg, 7, 20)
     // A soft studio environment gives the carbon clearcoat and aluminium something to reflect.
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    const room = new RoomEnvironment()
-    const env = pmrem.fromScene(room, 0.04).texture
-    scene.environment = env
+    const env = studioEnvironment(this.renderer)
+    scene.environment = env.texture
     scene.environmentIntensity = 0.55
-    room.dispose()
-    pmrem.dispose()
     this.track(env)
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a99a8, 0.75)
     scene.add(this.hemi)
     const key = new THREE.DirectionalLight(0xffffff, 2.2)
     key.position.set(2.5, 4.5, 3)
-    key.castShadow = true
+    key.castShadow = !this.lite
     key.shadow.mapSize.set(1024, 1024)
     key.shadow.camera.left = -1.6
     key.shadow.camera.right = 1.6
@@ -215,18 +238,20 @@ export class SkaterScene {
 
   private buildSkate(s: 1 | -1): SkateRig {
     const geo = this.geo
-    const { group, wheels } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d))
+    const { group, spokes } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d))
     group.matrixAutoUpdate = false
     this.scene.add(group)
 
     // Live load glows and the skater's own marks.
     const heat = new Map<ZoneId, THREE.Mesh>()
     const pins = new Map<ZoneId, THREE.Mesh>()
+    const spots = new Map<ZoneId, THREE.Vector3>()
     const glowG = new THREE.SphereGeometry(0.011, 16, 12)
     const pinG = new THREE.RingGeometry(0.014, 0.019, 32)
     this.track(glowG, pinG)
     for (const z of ZONES) {
       const p = zoneLocal(z.id, s, geo)
+      spots.set(z.id, p)
       const mat = new THREE.MeshBasicMaterial({
         color: this.heatColors[1],
         transparent: true,
@@ -242,7 +267,16 @@ export class SkaterScene {
       group.add(glow)
       heat.set(z.id, glow)
 
-      const pmat = new THREE.MeshBasicMaterial({ color: this.heatColors[2], transparent: true, opacity: 0, depthTest: false, side: THREE.DoubleSide })
+      // A flat ring that always faces the camera: one pass is enough. (Transparent double-sided
+      // materials otherwise draw twice and rebuild their shader key every frame.)
+      const pmat = new THREE.MeshBasicMaterial({
+        color: this.heatColors[2],
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+      })
       this.track(pmat)
       const pin = new THREE.Mesh(pinG, pmat)
       pin.position.copy(p)
@@ -251,7 +285,7 @@ export class SkaterScene {
       group.add(pin)
       pins.set(z.id, pin)
     }
-    return { group, wheels, heat, pins }
+    return { group, spokes, heat, pins, spots }
   }
 
   /* ---------------------------- public API ---------------------------- */
@@ -331,11 +365,14 @@ export class SkaterScene {
   }
 
   dispose() {
+    this.disposed = true
     cancelAnimationFrame(this.raf)
     this.resizeObs.disconnect()
     this.controls.dispose()
     for (const d of this.disposables) d.dispose()
     this.renderer.dispose()
+    // Hand the GPU context back now; browsers cap live contexts and drop the oldest.
+    this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
   }
 
@@ -349,6 +386,8 @@ export class SkaterScene {
     const w = this.container.clientWidth
     const h = this.container.clientHeight
     if (!w || !h) return
+    this.width = w
+    this.height = h
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     // On tall phone screens, widen the view so the whole skater fits across.
@@ -382,9 +421,13 @@ export class SkaterScene {
       if (tw.k >= 1) this.camTween = undefined
     }
     this.controls.update()
-    // Mark pins pulse, so a scene with marks keeps drawing; an idle, unmarked, paused scene does not.
-    const pulsing = this.marks.L.length + this.marks.R.length > 0
-    if (!this.playing && !this.dirty && !this.camTween && !pulsing) return
+    if (!this.ready) return
+    // Mark pins pulse (unless motion is reduced), so a paused scene with marks still draws, at a lower rate.
+    if (!this.playing && !this.dirty && !this.camTween) {
+      const pulsing = !this.reducedMotion.matches && this.marks.L.length + this.marks.R.length > 0
+      if (!pulsing || now - this.lastDraw < 1000 / PULSE_FPS) return
+    }
+    this.lastDraw = now
     this.dirty = false
     if (this.pose) this.applyPose(this.pose)
     this.renderer.render(this.scene, this.camera)
@@ -393,8 +436,8 @@ export class SkaterScene {
 
   private place(name: string, a: Vec3, b: Vec3) {
     const m = this.segs[name]
-    const A = v3(a)
-    const B = v3(b)
+    const A = _a.fromArray(a)
+    const B = _b.fromArray(b)
     m.position.copy(A).add(B).multiplyScalar(0.5)
     m.quaternion.setFromUnitVectors(UP, B.sub(A).normalize())
   }
@@ -404,13 +447,13 @@ export class SkaterScene {
       const leg = p.legs[side]
       this.place(`thigh${side}`, leg.hip, leg.knee)
       this.place(`shank${side}`, leg.knee, leg.ankle)
-      this.segs[`knee${side}`].position.copy(v3(leg.knee))
+      this.segs[`knee${side}`].position.fromArray(leg.knee)
       const i = side === 'L' ? 0 : 1
       this.place(`upper${side}`, p.shoulders[i], p.elbows[i])
       this.place(`fore${side}`, p.elbows[i], p.hands[i])
-      this.segs[`hand${side}`].position.copy(v3(p.hands[i]))
-      this.segs[`elbow${side}`].position.copy(v3(p.elbows[i]))
-      this.segs[`shoulder${side}`].position.copy(v3(p.shoulders[i]))
+      this.segs[`hand${side}`].position.fromArray(p.hands[i])
+      this.segs[`elbow${side}`].position.fromArray(p.elbows[i])
+      this.segs[`shoulder${side}`].position.fromArray(p.shoulders[i])
 
       // Skate: rotation rows from the pose, origin at the wheel contact.
       const sk = leg.skate
@@ -419,10 +462,10 @@ export class SkaterScene {
       rig.group.matrix.set(r[0], r[1], r[2], sk.contact[0], r[3], r[4], r[5], sk.contact[1], r[6], r[7], r[8], sk.contact[2], 0, 0, 0, 1)
       rig.group.matrixWorldNeedsUpdate = true
       const spin = sk.onGround || this.playing ? this.wheelAngle : 0
-      for (const w of rig.wheels) w.rotation.z = spin
+      for (const w of rig.spokes) w.rotation.z = spin
 
       const loads = this.loads?.[side]
-      const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * 4)
+      const pulse = this.reducedMotion.matches ? 0.75 : 0.55 + 0.45 * Math.sin(this.elapsed * 4)
       for (const [zone, glow] of rig.heat) {
         const v = loads ? loads[zone] : 0
         const mat = glow.material as THREE.MeshBasicMaterial
@@ -431,46 +474,50 @@ export class SkaterScene {
         glow.scale.setScalar(0.5 + v * 1.9)
         glow.visible = v > 0.03
       }
+      // Keep each ring facing the camera in world space despite the skate's rotation.
+      _q.setFromRotationMatrix(rig.group.matrix).invert()
       for (const pin of rig.pins.values()) {
         if (!pin.visible) continue
         ;(pin.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.6 * pulse
         pin.scale.setScalar(0.9 + 0.35 * pulse)
-        pin.quaternion.copy(this.camera.quaternion)
-        // Keep the ring facing the camera in world space despite the skate's rotation.
-        pin.quaternion.premultiply(rig.group.quaternion.clone().setFromRotationMatrix(rig.group.matrix).invert())
+        pin.quaternion.copy(this.camera.quaternion).premultiply(_q)
       }
     }
     this.place('torso', p.pelvis, p.chest)
-    const trunkDir = v3(p.chest).sub(v3(p.pelvis)).normalize()
+    const trunkDir = _trunk.fromArray(p.chest).sub(_a.fromArray(p.pelvis)).normalize()
     const pel = this.segs.pelvis
-    pel.position.copy(v3(p.pelvis))
-    pel.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), trunkDir)
+    pel.position.fromArray(p.pelvis)
+    pel.quaternion.setFromUnitVectors(X_AXIS, trunkDir)
     const chest = this.segs.chest
-    chest.position.copy(v3(p.chest)).addScaledVector(trunkDir, -0.04)
-    chest.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), trunkDir)
+    chest.position.fromArray(p.chest).addScaledVector(trunkDir, -0.04)
+    chest.quaternion.setFromUnitVectors(X_AXIS, trunkDir)
     this.place('neck', p.chest, p.head)
-    this.segs.head.position.copy(v3(p.head))
+    this.segs.head.position.fromArray(p.head)
     const helmet = this.segs.helmet
-    helmet.position.copy(v3(p.head)).addScaledVector(trunkDir, -0.025).add(new THREE.Vector3(0, 0.012, 0))
-    helmet.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(trunkDir.x, trunkDir.y * 0.35, trunkDir.z).normalize())
+    helmet.position.fromArray(p.head).addScaledVector(trunkDir, -0.025)
+    helmet.position.y += 0.012
+    helmet.quaternion.setFromUnitVectors(X_AXIS, _c.set(trunkDir.x, trunkDir.y * 0.35, trunkDir.z).normalize())
   }
 
   private anchors(p: Pose): Anchor[] {
-    const w = this.container.clientWidth
-    const h = this.container.clientHeight
+    const w = this.width
+    const h = this.height
     const out: Anchor[] = []
-    const proj = (id: string, world: THREE.Vector3) => {
-      const v = world.clone().project(this.camera)
+    // Projects in place: callers pass a scratch vector.
+    const proj = (id: string, v: THREE.Vector3) => {
+      v.project(this.camera)
       out.push({ id, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, visible: v.z < 1 && v.z > -1 })
     }
     for (const side of ['L', 'R'] as const) {
       const leg = p.legs[side]
-      proj(`knee-${side}`, v3(leg.knee))
+      proj(`knee-${side}`, _a.fromArray(leg.knee))
       const rig = this.skates[side]
-      proj(`skate-${side}`, new THREE.Vector3(0.12, this.geo.insoleY + 0.07, 0).applyMatrix4(rig.group.matrix))
-      for (const m of this.marks[side]) proj(`mark-${side}-${m.zone}`, zoneLocal(m.zone, side === 'R' ? 1 : -1, this.geo).applyMatrix4(rig.group.matrix))
+      proj(`skate-${side}`, _a.set(0.12, this.geo.insoleY + 0.07, 0).applyMatrix4(rig.group.matrix))
+      for (const m of this.marks[side]) proj(`mark-${side}-${m.zone}`, _a.copy(rig.spots.get(m.zone)!).applyMatrix4(rig.group.matrix))
     }
-    proj('trunk', v3(p.chest).add(new THREE.Vector3(0, 0.16, 0)))
+    const chest = _a.fromArray(p.chest)
+    chest.y += 0.16
+    proj('trunk', chest)
     return out
   }
 }

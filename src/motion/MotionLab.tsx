@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { footOutline, smoothClosedPath } from '../domain/geometry'
 import type { SessionState, Side, ZoneId } from '../domain/types'
 import { ZONE_BY_ID } from '../domain/zones'
@@ -14,6 +14,32 @@ interface Live {
   pose: Pose
   loads: Record<Side, ZoneLoad>
 }
+
+/**
+ * The live pose changes about ten times a second. Only the readouts that show it subscribe,
+ * so the rest of the lab (form list, matches, bars) doesn't re-render with every update.
+ */
+interface LiveStore {
+  get: () => Live
+  set: (v: Live) => void
+  subscribe: (cb: () => void) => () => void
+}
+function createLiveStore(initial: Live): LiveStore {
+  let value = initial
+  const subs = new Set<() => void>()
+  return {
+    get: () => value,
+    set: (v) => {
+      value = v
+      subs.forEach((cb) => cb())
+    },
+    subscribe: (cb) => {
+      subs.add(cb)
+      return () => subs.delete(cb)
+    },
+  }
+}
+const useLive = (store: LiveStore) => useSyncExternalStore(store.subscribe, store.get)
 
 const VIEWS: { id: ViewPreset; label: string }[] = [
   { id: 'three-quarter', label: '¾' },
@@ -39,9 +65,9 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
   const [labels, setLabels] = useState(true)
   const [view, setView] = useState<ViewPreset>('three-quarter')
   const [failed, setFailed] = useState(() => !hasWebGL())
-  const [live, setLive] = useState<Live>(() => {
+  const [live] = useState(() => {
     const p = pose(scenario, 0.25, { arms: arms === 'back' ? 1 : 0, geo, side: faultSide })
-    return { pose: p, loads: poseLoads(p, scenario) }
+    return createLiveStore({ pose: p, loads: poseLoads(p, scenario) })
   })
 
   const hostRef = useRef<HTMLDivElement>(null)
@@ -90,11 +116,12 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
       const now = performance.now()
       if (now - lastUi > 90) {
         lastUi = now
-        setLive({ pose: p, loads })
+        live.set({ pose: p, loads })
       }
       return cache.frame
     }
-    scene.onFrame = (anchors, p) => positionLabels(anchors, p, overlayRef.current, linesRef.current)
+    const overlay = createOverlay()
+    scene.onFrame = (anchors, p) => overlay(anchors, p, overlayRef.current, linesRef.current)
 
     const recolor = () => scene.setColors(readColors())
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -104,10 +131,11 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
     return () => {
       mq.removeEventListener('change', recolor)
       mo.disconnect()
+      overlay.dispose()
       scene.dispose()
       sceneRef.current = null
     }
-  }, [failed, geo])
+  }, [failed, geo, live])
 
   useEffect(() => sceneRef.current?.setPlaying(playing), [playing])
   useEffect(() => sceneRef.current?.setMarks(marks), [marks])
@@ -192,15 +220,7 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
           </button>
           <div className="m3-scrub">
             <PhaseStrip scenario={scenario} />
-            <input
-              type="range"
-              min={0}
-              max={1000}
-              value={Math.round(live.pose.t * 1000)}
-              onChange={(e) => scrub(Number(e.target.value) / 1000)}
-              aria-label="Position in the stride"
-              aria-valuetext={`Right leg ${live.pose.legs.R.phase}, left leg ${live.pose.legs.L.phase}`}
-            />
+            <StrideSlider live={live} onScrub={scrub} />
           </div>
           <div className="m3-speed" role="radiogroup" aria-label="Speed">
             {SPEEDS.map((s) => (
@@ -268,54 +288,12 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
 
         <section>
           <h2 className="h-section m3-h">Live</h2>
-          <table className="m3-metrics">
-            <thead>
-              <tr>
-                <th scope="col" />
-                <th scope="col">Left</th>
-                <th scope="col">Right</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Phase</th>
-                {SIDES.map((s) => (
-                  <td key={s}>
-                    <span className={`m3-phase m3-phase-${phaseKey(live.pose.legs[s].phase)}`}>{live.pose.legs[s].phase}</span>
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Knee</th>
-                {SIDES.map((s) => (
-                  <td key={s}>{Math.round(live.pose.legs[s].kneeAngle)}°</td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Edge</th>
-                {SIDES.map((s) => (
-                  <td key={s}>{edgeText(live.pose.legs[s].edge)}</td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Load</th>
-                {SIDES.map((s) => (
-                  <td key={s}>{Math.round(live.pose.legs[s].weight * 100)}%</td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-          <Spark title="Edge angle over one stride" unit="°" series={[series.edgeL, series.edgeR]} t={live.pose.t} zero />
-          <Spark title="Knee angle over one stride" unit="°" series={[series.kneeL, series.kneeR]} t={live.pose.t} />
+          <LiveReadout live={live} series={series} />
         </section>
 
         <section>
           <h2 className="h-section m3-h">Pressure now</h2>
-          <div className="m3-maps">
-            {SIDES.map((s) => (
-              <FootMap key={s} side={s} loads={live.loads[s]} marks={marks[s].map((m) => m.zone)} />
-            ))}
-          </div>
+          <PressureMaps live={live} marks={marks} />
         </section>
 
         <section>
@@ -392,6 +370,84 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
   )
 }
 
+/* ---------------------------- live readouts ---------------------------- */
+
+function StrideSlider({ live, onScrub }: { live: LiveStore; onScrub: (v: number) => void }) {
+  const { pose: p } = useLive(live)
+  return (
+    <input
+      type="range"
+      min={0}
+      max={1000}
+      value={Math.round(p.t * 1000)}
+      onChange={(e) => onScrub(Number(e.target.value) / 1000)}
+      aria-label="Position in the stride"
+      aria-valuetext={`Right leg ${p.legs.R.phase}, left leg ${p.legs.L.phase}`}
+    />
+  )
+}
+
+function LiveReadout({ live, series }: { live: LiveStore; series: ReturnType<typeof cycleSeries> }) {
+  const { pose: p } = useLive(live)
+  const edge = useMemo<[number[], number[]]>(() => [series.edgeL, series.edgeR], [series])
+  const knee = useMemo<[number[], number[]]>(() => [series.kneeL, series.kneeR], [series])
+  return (
+    <>
+      <table className="m3-metrics">
+        <thead>
+          <tr>
+            <th scope="col" />
+            <th scope="col">Left</th>
+            <th scope="col">Right</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Phase</th>
+            {SIDES.map((s) => (
+              <td key={s}>
+                <span className={`m3-phase m3-phase-${phaseKey(p.legs[s].phase)}`}>{p.legs[s].phase}</span>
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">Knee</th>
+            {SIDES.map((s) => (
+              <td key={s}>{Math.round(p.legs[s].kneeAngle)}°</td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">Edge</th>
+            {SIDES.map((s) => (
+              <td key={s}>{edgeText(p.legs[s].edge)}</td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">Load</th>
+            {SIDES.map((s) => (
+              <td key={s}>{Math.round(p.legs[s].weight * 100)}%</td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      <Spark title="Edge angle over one stride" unit="°" series={edge} t={p.t} zero />
+      <Spark title="Knee angle over one stride" unit="°" series={knee} t={p.t} />
+    </>
+  )
+}
+
+function PressureMaps({ live, marks }: { live: LiveStore; marks: Record<Side, { zone: ZoneId }[]> }) {
+  const { loads } = useLive(live)
+  const marked = useMemo(() => ({ L: marks.L.map((m) => m.zone), R: marks.R.map((m) => m.zone) }), [marks])
+  return (
+    <div className="m3-maps">
+      {SIDES.map((s) => (
+        <FootMap key={s} side={s} loads={loads[s]} marks={marked[s]} />
+      ))}
+    </div>
+  )
+}
+
 /* ---------------------------- pieces ---------------------------- */
 
 function phaseKey(p: LegPhase) {
@@ -417,6 +473,24 @@ function markedSide(marks: Record<Side, unknown[]>): FaultSide {
 
 /** Phase bands for both legs across one stride. */
 function PhaseStrip({ scenario }: { scenario: ScenarioId }) {
+  const rows = useMemo(() => phaseBands(scenario), [scenario])
+  return (
+    <div className="m3-strip" aria-hidden="true">
+      {rows.map(([s, bands]) => (
+        <div key={s} className="m3-strip-row">
+          <span className="m3-strip-side">{s}</span>
+          <span className="m3-strip-track">
+            {bands.map((b, i) => (
+              <span key={i} className={`m3-band m3-phase-${phaseKey(b.phase)}`} style={{ left: `${b.from * 100}%`, width: `${(b.to - b.from) * 100}%` }} />
+            ))}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function phaseBands(scenario: ScenarioId) {
   const scn = SCENARIOS[scenario]
   const bands = (offset: number) => {
     const out: { from: number; to: number; phase: LegPhase }[] = []
@@ -433,35 +507,24 @@ function PhaseStrip({ scenario }: { scenario: ScenarioId }) {
     }
     return out
   }
-  return (
-    <div className="m3-strip" aria-hidden="true">
-      {(
-        [
-          ['R', 0],
-          ['L', 0.5],
-        ] as const
-      ).map(([s, off]) => (
-        <div key={s} className="m3-strip-row">
-          <span className="m3-strip-side">{s}</span>
-          <span className="m3-strip-track">
-            {bands(off).map((b, i) => (
-              <span key={i} className={`m3-band m3-phase-${phaseKey(b.phase)}`} style={{ left: `${b.from * 100}%`, width: `${(b.to - b.from) * 100}%` }} />
-            ))}
-          </span>
-        </div>
-      ))}
-    </div>
-  )
+  return [
+    ['R', bands(0)],
+    ['L', bands(0.5)],
+  ] as const
 }
 
 function Spark({ title, unit, series, t, zero }: { title: string; unit: string; series: [number[], number[]]; t: number; zero?: boolean }) {
   const W = 260
   const H = 58
-  const all = [...series[0], ...series[1]]
-  const lo = Math.min(...all, zero ? 0 : Infinity)
-  const hi = Math.max(...all, zero ? 0 : -Infinity)
-  const y = (v: number) => H - 6 - ((v - lo) / (hi - lo || 1)) * (H - 14)
-  const path = (s: number[]) => s.map((v, i) => `${i ? 'L' : 'M'}${((i / (s.length - 1)) * W).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  // The curves only change with the form; the cursor moves every update.
+  const { lo, hi, zeroY, paths } = useMemo(() => {
+    const all = [...series[0], ...series[1]]
+    const lo = Math.min(...all, zero ? 0 : Infinity)
+    const hi = Math.max(...all, zero ? 0 : -Infinity)
+    const y = (v: number) => H - 6 - ((v - lo) / (hi - lo || 1)) * (H - 14)
+    const path = (s: number[]) => s.map((v, i) => `${i ? 'L' : 'M'}${((i / (s.length - 1)) * W).toFixed(1)},${y(v).toFixed(1)}`).join('')
+    return { lo, hi, zeroY: y(0), paths: [path(series[0]), path(series[1])] }
+  }, [series, zero])
   return (
     <figure className="m3-spark">
       <figcaption>
@@ -471,9 +534,9 @@ function Spark({ title, unit, series, t, zero }: { title: string; unit: string; 
         </span>
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${title}: ${Math.round(lo)} to ${Math.round(hi)}${unit}`}>
-        {zero && <path d={`M0,${y(0)}H${W}`} stroke="var(--line-strong)" strokeWidth={1} strokeDasharray="3 3" />}
-        <path d={path(series[0])} fill="none" stroke="var(--text-3)" strokeWidth={1.6} />
-        <path d={path(series[1])} fill="none" stroke="var(--cobalt)" strokeWidth={1.8} />
+        {zero && <path d={`M0,${zeroY}H${W}`} stroke="var(--line-strong)" strokeWidth={1} strokeDasharray="3 3" />}
+        <path d={paths[0]} fill="none" stroke="var(--text-3)" strokeWidth={1.6} />
+        <path d={paths[1]} fill="none" stroke="var(--cobalt)" strokeWidth={1.8} />
         <path d={`M${t * W},2V${H - 2}`} stroke="var(--heat-2)" strokeWidth={1.4} />
         <text x={2} y={10} fontSize={9} fill="var(--text-3)" fontFamily="var(--font-data)">
           {Math.round(hi)}
@@ -550,60 +613,139 @@ function FootMap({ side, loads, marks }: { side: Side; loads: ZoneLoad; marks: Z
 
 /* ---------------------------- overlay ---------------------------- */
 
-function positionLabels(anchors: Anchor[], p: Pose, layer: HTMLDivElement | null, lines: SVGSVGElement | null) {
-  if (!layer || !lines) return
-  const byId = new Map(anchors.map((a) => [a.id, a]))
-  // Labels sit outward from the middle of the skater so they don't cover the body.
-  const knees = [byId.get('knee-L'), byId.get('knee-R')].filter(Boolean) as Anchor[]
-  const cx = knees.length ? knees.reduce((s, a) => s + a.x, 0) / knees.length : layer.clientWidth / 2
-  type Placed = { el: HTMLElement; a: Anchor; kind: string; dir: number; lx: number; ly: number; h: number }
-  const placed: Placed[] = []
-  for (const el of Array.from(layer.children) as HTMLElement[]) {
-    const id = el.dataset.anchor!
-    const a = byId.get(id)
-    if (!a || !a.visible) {
-      el.style.opacity = '0'
-      continue
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/**
+ * Positions the data labels and their leader lines every frame, touching the DOM as little
+ * as possible: label text is written only when it changes, and labels are measured only when
+ * their length changes (they're set in a monospace face); the stage size comes from a resize
+ * observer; all leader lines and dots are four SVG paths. A playing frame costs no layout.
+ */
+function createOverlay() {
+  const state = new WeakMap<HTMLElement, { text: string; len: number; w: number; h: number; opacity: string }>()
+  let paths: Record<'line' | 'lineMark' | 'dot' | 'dotMark', SVGPathElement> | undefined
+  let size: { w: number; h: number } | undefined
+  let ro: ResizeObserver | undefined
+  type Placed = { el: HTMLElement; a: Anchor; kind: string; dir: number; lx: number; ly: number; w: number; h: number }
+
+  const stateOf = (el: HTMLElement) => {
+    let st = state.get(el)
+    if (!st) {
+      st = { text: el.textContent ?? '', len: -1, w: 0, h: 0, opacity: el.style.opacity }
+      state.set(el, st)
     }
-    const kind = id.split('-')[0]
-    const dir = a.x >= cx ? 1 : -1
-    if (kind === 'knee') el.textContent = `Knee ${Math.round(p.legs[id.endsWith('L') ? 'L' : 'R'].kneeAngle)}°`
-    else if (kind === 'skate') {
-      const leg = p.legs[id.endsWith('L') ? 'L' : 'R']
-      el.textContent = `${leg.side} · ${edgeText(leg.edge)} · ${Math.round(leg.weight * 100)}%`
-    } else if (kind === 'trunk') el.textContent = `Trunk ${Math.round(p.trunkDeg)}°`
-    const dx = dir * (kind === 'trunk' ? 0 : kind === 'mark' ? 64 : 44)
-    const dy = kind === 'knee' ? -26 : kind === 'skate' ? 34 : kind === 'trunk' ? -34 : -44
-    placed.push({ el, a, kind, dir, lx: a.x + dx, ly: a.y + dy, h: el.offsetHeight || 22 })
+    return st
   }
-  // Push labels on the same side apart vertically so none overlap.
-  for (const dir of [-1, 1]) {
-    const col = placed.filter((q) => q.dir === dir && q.kind !== 'trunk').sort((a, b) => a.ly - b.ly)
-    for (let i = 1; i < col.length; i++) {
-      const prev = col[i - 1]
-      const min = prev.ly + (prev.h + col[i].h) / 2 + 4
-      if (col[i].ly < min) col[i].ly = min
+  const setOpacity = (el: HTMLElement, v: string) => {
+    const st = stateOf(el)
+    if (st.opacity === v) return
+    el.style.opacity = v
+    st.opacity = v
+  }
+
+  const positionLabels = (anchors: Anchor[], p: Pose, layer: HTMLDivElement | null, lines: SVGSVGElement | null) => {
+    if (!layer || !lines) return
+    if (!paths) {
+      // A rebuilt scene starts a new overlay; drop whatever the previous one drew.
+      const make = (cls: string) => {
+        const el = document.createElementNS(SVG_NS, 'path')
+        el.setAttribute('class', cls)
+        return el
+      }
+      paths = { line: make('m3-leader'), lineMark: make('m3-leader is-mark'), dot: make('m3-dot'), dotMark: make('m3-dot is-mark') }
+      lines.replaceChildren(paths.line, paths.lineMark, paths.dot, paths.dotMark)
     }
+    if (!size) {
+      size = { w: layer.clientWidth, h: layer.clientHeight }
+      ro = new ResizeObserver(() => (size = undefined))
+      ro.observe(layer)
+    }
+    const { w: W, h: H } = size
+    const byId = new Map(anchors.map((a) => [a.id, a]))
+    // Labels sit outward from the middle of the skater so they don't cover the body.
+    const kl = byId.get('knee-L')
+    const kr = byId.get('knee-R')
+    const cx = kl && kr ? (kl.x + kr.x) / 2 : (kl ?? kr)?.x ?? W / 2
+    const placed: Placed[] = []
+    const measure: Placed[] = []
+    for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
+      const id = el.dataset.anchor!
+      const a = byId.get(id)
+      if (!a || !a.visible) {
+        setOpacity(el, '0')
+        continue
+      }
+      const kind = id.split('-')[0]
+      const dir = a.x >= cx ? 1 : -1
+      let text: string | undefined
+      if (kind === 'knee') text = `Knee ${Math.round(p.legs[id.endsWith('L') ? 'L' : 'R'].kneeAngle)}°`
+      else if (kind === 'skate') {
+        const leg = p.legs[id.endsWith('L') ? 'L' : 'R']
+        text = `${leg.side} · ${edgeText(leg.edge)} · ${Math.round(leg.weight * 100)}%`
+      } else if (kind === 'trunk') text = `Trunk ${Math.round(p.trunkDeg)}°`
+      const st = stateOf(el)
+      if (text === undefined) st.text = el.textContent ?? '' // mark labels: React owns the text
+      else if (text !== st.text) {
+        el.textContent = text
+        st.text = text
+      }
+      const dx = dir * (kind === 'trunk' ? 0 : kind === 'mark' ? 64 : 44)
+      const dy = kind === 'knee' ? -26 : kind === 'skate' ? 34 : kind === 'trunk' ? -34 : -44
+      const q = { el, a, kind, dir, lx: a.x + dx, ly: a.y + dy, w: st.w, h: st.h }
+      placed.push(q)
+      if (st.len !== st.text.length) measure.push(q)
+    }
+    // Measure after all text writes, so a frame costs one layout at most (usually none).
+    for (const q of measure) {
+      const st = state.get(q.el)!
+      st.w = q.w = q.el.offsetWidth || 90
+      st.h = q.h = q.el.offsetHeight || 22
+      st.len = st.text.length
+    }
+    // Push labels on the same side apart vertically so none overlap.
+    for (const dir of [-1, 1]) {
+      const col = placed.filter((q) => q.dir === dir && q.kind !== 'trunk').sort((a, b) => a.ly - b.ly)
+      for (let i = 1; i < col.length; i++) {
+        const prev = col[i - 1]
+        const min = prev.ly + (prev.h + col[i].h) / 2 + 4
+        if (col[i].ly < min) col[i].ly = min
+      }
+    }
+    // Keep every label inside the stage.
+    for (const q of placed) {
+      if (q.kind === 'trunk') q.lx = Math.min(W - q.w / 2 - 6, Math.max(q.w / 2 + 6, q.lx))
+      else if (q.dir > 0) q.lx = Math.min(W - q.w - 6, q.lx)
+      else q.lx = Math.max(q.w + 6, q.lx)
+      q.ly = Math.min(H - q.h / 2 - 70, Math.max(q.h / 2 + 52, q.ly))
+    }
+    let line = ''
+    let lineMark = ''
+    let dot = ''
+    let dotMark = ''
+    for (const q of placed) {
+      setOpacity(q.el, '1')
+      const shift = q.kind === 'trunk' ? '-50%' : q.dir < 0 ? '-100%' : '0'
+      q.el.style.transform = `translate(${q.lx}px, ${q.ly}px) translate(${shift}, -50%)`
+      const ax = q.a.x.toFixed(1)
+      const ay = q.a.y.toFixed(1)
+      const seg = `M${ax} ${ay}L${q.lx.toFixed(1)} ${q.ly.toFixed(1)}`
+      // A filled circle of radius 2.6 as two arcs.
+      const circle = `M${(q.a.x - 2.6).toFixed(1)} ${ay}a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0`
+      if (q.kind === 'mark') {
+        lineMark += seg
+        dotMark += circle
+      } else {
+        line += seg
+        dot += circle
+      }
+    }
+    paths.line.setAttribute('d', line)
+    paths.lineMark.setAttribute('d', lineMark)
+    paths.dot.setAttribute('d', dot)
+    paths.dotMark.setAttribute('d', dotMark)
   }
-  // Keep every label inside the stage.
-  const W = layer.clientWidth
-  const H = layer.clientHeight
-  for (const q of placed) {
-    const w = q.el.offsetWidth || 90
-    if (q.kind === 'trunk') q.lx = Math.min(W - w / 2 - 6, Math.max(w / 2 + 6, q.lx))
-    else if (q.dir > 0) q.lx = Math.min(W - w - 6, q.lx)
-    else q.lx = Math.max(w + 6, q.lx)
-    q.ly = Math.min(H - q.h / 2 - 70, Math.max(q.h / 2 + 52, q.ly))
-  }
-  let svg = ''
-  for (const q of placed) {
-    q.el.style.opacity = '1'
-    const shift = q.kind === 'trunk' ? '-50%' : q.dir < 0 ? '-100%' : '0'
-    q.el.style.transform = `translate(${q.lx}px, ${q.ly}px) translate(${shift}, -50%)`
-    const cls = q.kind === 'mark' ? ' is-mark' : ''
-    svg += `<line x1="${q.a.x.toFixed(1)}" y1="${q.a.y.toFixed(1)}" x2="${q.lx.toFixed(1)}" y2="${q.ly.toFixed(1)}" class="m3-leader${cls}"/><circle cx="${q.a.x.toFixed(1)}" cy="${q.a.y.toFixed(1)}" r="2.6" class="m3-dot${cls}"/>`
-  }
-  lines.innerHTML = svg
+  positionLabels.dispose = () => ro?.disconnect()
+  return positionLabels
 }
 
 function hasWebGL(): boolean {

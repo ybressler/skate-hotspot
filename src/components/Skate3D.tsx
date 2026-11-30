@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { WheelSetup } from '../domain/equipment'
 import type { SkateModel } from '../domain/model'
 import type { PainMark, ZoneId } from '../domain/types'
-import { ZONES, type ViewId } from '../domain/zones'
-import { geoFor } from '../motion/kinematics'
+import { ZONES, ZONE_BY_ID, type ViewId } from '../domain/zones'
+import { geoFor, type Geo } from '../motion/kinematics'
+import { precompile, studioEnvironment } from '../motion/lighting'
 import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal } from '../motion/skateMesh'
 import { lowPower } from '../motion/lowPower'
 import './skate3d.css'
@@ -22,41 +22,63 @@ interface Props {
 }
 
 const TARGET = new THREE.Vector3(0, 0.11, 0)
+const DIST = 0.82
 
 /** Camera direction (from the target) for each preset, in skate-local terms; s flips medial/lateral. */
-function presetDir(view: ViewId | 'free', s: 1 | -1): THREE.Vector3 {
+function presetDir(view: ViewId | 'free', s: 1 | -1, out = new THREE.Vector3()): THREE.Vector3 {
   switch (view) {
     case 'plan':
       // From above with the toe pointing right, like the drawing's plan view.
-      return new THREE.Vector3(-0.12, 0.88, 0.46).normalize()
+      return out.set(-0.12, 0.88, 0.46).normalize()
     case 'medial':
-      return new THREE.Vector3(0.15, 0.28, -s * 0.95).normalize()
+      return out.set(0.15, 0.28, -s * 0.95).normalize()
     case 'lateral':
-      return new THREE.Vector3(0.15, 0.28, s * 0.95).normalize()
+      return out.set(0.15, 0.28, s * 0.95).normalize()
     case 'rear':
-      return new THREE.Vector3(-0.95, 0.35, s * 0.18).normalize()
+      return out.set(-0.95, 0.35, s * 0.18).normalize()
     default:
-      return new THREE.Vector3(0.5, 0.6, -s * 0.6).normalize()
+      return out.set(0.5, 0.6, -s * 0.6).normalize()
   }
 }
 
 /**
- * A spot is shown when the camera looks from one of the directions its 2D views use:
- * from above for plan spots, from the inside for medial ones, and so on.
+ * A spot is offered when the camera looks from one of the directions its 2D views use:
+ * from nearly overhead for plan spots, squarely from the inside for medial ones, and so on.
+ * Marked spots use a looser test, so the skater's own marks don't vanish while turning.
  */
-function visibleFrom(zone: (typeof ZONES)[number], dir: THREE.Vector3, s: 1 | -1): boolean {
+function visibleFrom(zone: (typeof ZONES)[number], dir: THREE.Vector3, s: 1 | -1, marked: boolean): boolean {
   const at = zone.at
-  if (at.plan && dir.y > 0.55) return true
-  if (at.medial && -s * dir.z > 0.32) return true
-  if (at.lateral && s * dir.z > 0.32) return true
-  if (at.rear && -dir.x > 0.32) return true
+  const [plan, side, rear] = marked ? [0.55, 0.32, 0.32] : [0.72, 0.55, 0.6]
+  if (at.plan && dir.y > plan) return true
+  if (at.medial && -s * dir.z > side) return true
+  if (at.lateral && s * dir.z > side) return true
+  if (at.rear && -dir.x > rear) return true
   return false
+}
+
+/** Width of a name label, for flipping it to the left near the right edge. */
+const LABEL_ROOM = 150
+
+interface Spot {
+  b: HTMLButtonElement
+  zone: (typeof ZONES)[number]
+  local: THREE.Vector3
+  x: number
+  y: number
+  /** Last transform written, so a still camera writes nothing. */
+  transform: string
+}
+
+interface Engine {
+  setSkate: (geo: Geo, s: 1 | -1) => void
+  setView: (v: ViewId) => void
+  refresh: () => void
 }
 
 export default function Skate3D({ model, wheels, marks, selected, view, onZone, onDeselect }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
-  const apiRef = useRef<{ setView: (v: ViewId) => void; refresh: () => void } | null>(null)
+  const engineRef = useRef<Engine | null>(null)
   const [failed, setFailed] = useState(false)
   const s: 1 | -1 = model.side === 'R' ? 1 : -1
   const onDeselectRef = useRef(onDeselect)
@@ -66,6 +88,8 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     viewRef.current = view
   }, [onDeselect, view])
 
+  // Renderer, lights and camera live as long as the view is open. Switching feet or
+  // equipment swaps the skate only, so shaders and the environment are built once.
   useEffect(() => {
     const host = hostRef.current
     const layer = layerRef.current
@@ -89,17 +113,14 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     host.prepend(renderer.domElement)
 
     const scene = new THREE.Scene()
-    const pmrem = new THREE.PMREMGenerator(renderer)
-    const room = new RoomEnvironment()
-    scene.environment = pmrem.fromScene(room, 0.04).texture
+    const env = studioEnvironment(renderer)
+    scene.environment = env.texture
     scene.environmentIntensity = 0.6
-    room.dispose()
-    pmrem.dispose()
-    track(scene.environment)
+    track(env)
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a99a8, 0.8))
     const key = new THREE.DirectionalLight(0xffffff, 2)
     key.position.set(0.6, 1.4, 0.8)
-    key.castShadow = true
+    key.castShadow = !lite
     key.shadow.mapSize.set(1024, 1024)
     Object.assign(key.shadow.camera, { left: -0.4, right: 0.4, top: 0.4, bottom: -0.4, near: 0.1, far: 4 })
     scene.add(key)
@@ -107,14 +128,12 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), shadowMat)
     floor.rotation.x = -Math.PI / 2
     floor.receiveShadow = true
+    floor.visible = !lite
     scene.add(floor)
     track(floor.geometry, shadowMat)
 
-    const geo = geoFor(wheels, model.kind)
     const sm = makeSkateMaterials(readColors())
     track({ dispose: sm.dispose })
-    const { group } = buildSkate(geo, s, sm.mats, track)
-    scene.add(group)
 
     const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 10)
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -123,30 +142,46 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     controls.enablePan = false
     controls.minDistance = 0.45
     controls.maxDistance = 1.6
-    const DIST = 0.82
-    camera.position.copy(TARGET).addScaledVector(presetDir(viewRef.current, s), DIST)
 
-    const buttons = () => Array.from(layer.querySelectorAll<HTMLButtonElement>('button[data-zone]'))
+    // The current skate: rebuilt by setSkate, disposed when replaced.
+    let skate: { group: THREE.Group; geoms: { dispose(): void }[] } | undefined
+    let side: 1 | -1 = 1
+    let spots: Spot[] = []
+    // Nothing is drawn until the shaders are compiled, so the first frame doesn't stall the page.
+    let ready = false
     let raf = 0
     let tween: { from: THREE.Vector3; to: THREE.Vector3; k: number } | undefined
+    const coarse = window.matchMedia('(pointer: coarse)')
+    const dir = new THREE.Vector3()
+    const p = new THREE.Vector3()
+    // Canvas size in CSS pixels, kept by resize() so drawing a frame never reads layout.
+    let width = 0
+    let height = 0
+
+    const collectSpots = (geo: Geo) => {
+      spots = Array.from(layer.querySelectorAll<HTMLButtonElement>('button[data-zone]')).map((b) => {
+        const zone = ZONE_BY_ID[b.dataset.zone as ZoneId]
+        return { b, zone, local: zoneLocal(zone.id, side, geo), x: 0, y: 0, transform: '' }
+      })
+    }
 
     const place = () => {
-      const w = host.clientWidth
-      const h = host.clientHeight
-      const dir = camera.position.clone().sub(TARGET).normalize()
-      const shown: { b: HTMLButtonElement; x: number; y: number }[] = []
-      for (const b of buttons()) {
-        const zone = ZONES.find((z) => z.id === b.dataset.zone)!
-        const p = zoneLocal(zone.id, s, geo).project(camera)
-        const x = ((p.x + 1) / 2) * w
-        const y = ((1 - p.y) / 2) * h
-        const show = visibleFrom(zone, dir, s) && x > 0 && x < w && y > 0 && y < h
-        b.hidden = !show
-        if (show) shown.push({ b, x, y })
+      const w = width
+      const h = height
+      dir.copy(camera.position).sub(TARGET).normalize()
+      const shown: Spot[] = []
+      for (const sp of spots) {
+        p.copy(sp.local).project(camera)
+        sp.x = ((p.x + 1) / 2) * w
+        sp.y = ((1 - p.y) / 2) * h
+        const show = visibleFrom(sp.zone, dir, side, sp.b.classList.contains('is-marked')) && sp.x > 0 && sp.x < w && sp.y > 0 && sp.y < h
+        if (sp.b.hidden === show) sp.b.hidden = !show
+        if (show) shown.push(sp)
       }
-      // Nudge overlapping spots apart so every one can be tapped (a few pixels at most).
-      const min = window.matchMedia('(pointer: coarse)').matches ? 34 : 28
-      for (let pass = 0; pass < 6; pass++) {
+      // Only dots that would touch are nudged apart, each by the least that keeps both tappable.
+      const min = coarse.matches ? 24 : 20
+      for (let pass = 0; pass < 4; pass++) {
+        let moved = false
         for (let i = 0; i < shown.length; i++) {
           for (let j = i + 1; j < shown.length; j++) {
             const a = shown[i]
@@ -162,12 +197,23 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
             a.y -= uy * push
             c.x += ux * push
             c.y += uy * push
+            moved = true
           }
         }
+        if (!moved) break
       }
-      for (const { b, x, y } of shown) b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`
+      for (const sp of shown) {
+        const t = `translate(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px) translate(-50%, -50%)`
+        if (t !== sp.transform) {
+          sp.b.style.transform = t
+          sp.transform = t
+        }
+        const flip = sp.x > w - LABEL_ROOM
+        if (sp.b.hasAttribute('data-flip') !== flip) sp.b.toggleAttribute('data-flip', flip)
+      }
     }
     const render = () => {
+      if (!ready || !skate) return
       renderer.render(scene, camera)
       place()
     }
@@ -176,10 +222,10 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
       if (tween) {
         tween.k = Math.min(1, tween.k + 1 / 30)
         const e = tween.k < 0.5 ? 2 * tween.k * tween.k : 1 - (-2 * tween.k + 2) ** 2 / 2
-        // Slerp the direction so the camera swings around the skate instead of through it.
-        const d = tween.from.clone().lerp(tween.to, e).normalize()
+        // Swing the direction so the camera moves around the skate instead of through it.
         const dist = camera.position.distanceTo(TARGET)
-        camera.position.copy(TARGET).addScaledVector(d, dist)
+        dir.copy(tween.from).lerp(tween.to, e).normalize()
+        camera.position.copy(TARGET).addScaledVector(dir, dist)
         if (tween.k >= 1) tween = undefined
       }
       const moving = controls.update()
@@ -195,6 +241,8 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
       const w = host.clientWidth
       const h = host.clientHeight
       if (!w || !h) return
+      width = w
+      height = h
       renderer.setSize(w, h, false)
       camera.aspect = w / h
       camera.zoom = Math.min(1, camera.aspect / 1.1)
@@ -224,15 +272,44 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     const mo = new MutationObserver(recolor)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
-    apiRef.current = {
+    let alive = true
+    engineRef.current = {
+      setSkate: (geo, s) => {
+        if (skate) {
+          scene.remove(skate.group)
+          for (const g of skate.geoms) g.dispose()
+        }
+        const geoms: { dispose(): void }[] = []
+        const { group } = buildSkate(geo, s, sm.mats, (...d) => geoms.push(...d))
+        scene.add(group)
+        skate = { group, geoms }
+        side = s
+        collectSpots(geo)
+        // A new foot starts from the current preset, mirrored for that foot.
+        tween = undefined
+        camera.position.copy(TARGET).addScaledVector(presetDir(viewRef.current, s, dir), DIST)
+        controls.update()
+        if (ready) kick()
+        else
+          void precompile(renderer, scene, camera).then(() => {
+            if (!alive) return
+            ready = true
+            kick()
+          })
+      },
       setView: (v) => {
-        tween = { from: camera.position.clone().sub(TARGET).normalize(), to: presetDir(v, s), k: 0 }
+        tween = { from: camera.position.clone().sub(TARGET).normalize(), to: presetDir(v, side), k: 0 }
         kick()
       },
-      refresh: kick,
+      refresh: () => {
+        // Class names and labels change with marks; zone order never does.
+        for (const sp of spots) sp.transform = ''
+        kick()
+      },
     }
 
     return () => {
+      alive = false
       cancelAnimationFrame(raf)
       ro.disconnect()
       mq.removeEventListener('change', recolor)
@@ -240,17 +317,20 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
       controls.dispose()
       renderer.domElement.removeEventListener('pointerdown', onDown)
       renderer.domElement.removeEventListener('pointerup', onUp)
+      if (skate) for (const g of skate.geoms) g.dispose()
       for (const d of disposables) d.dispose()
       renderer.dispose()
+      // Hand the GPU context back now; browsers cap live contexts and drop the oldest.
+      renderer.forceContextLoss()
       renderer.domElement.remove()
-      apiRef.current = null
+      engineRef.current = null
     }
-    // The camera preset is applied separately, so changing tabs doesn't rebuild the scene.
-  }, [s, wheels, model.kind])
+  }, [])
 
-  useEffect(() => apiRef.current?.setView(view), [view])
+  useEffect(() => engineRef.current?.setSkate(geoFor(wheels, model.kind), s), [s, wheels, model.kind])
+  useEffect(() => engineRef.current?.setView(view), [view])
   // Marks change the buttons; reposition them on the next frame.
-  useEffect(() => apiRef.current?.refresh(), [marks, selected])
+  useEffect(() => engineRef.current?.refresh(), [marks, selected])
 
   const byZone = new Map(marks.map((m) => [m.zone, m]))
 
@@ -266,6 +346,7 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
               key={z.id}
               type="button"
               data-zone={z.id}
+              data-name={z.name}
               hidden
               className={`s3d-spot${m ? ' is-marked' : ''}${sel ? ' is-selected' : ''}`}
               data-sev={m?.severity}
