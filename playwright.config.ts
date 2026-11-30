@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// PW_PORT lets several checkouts (e.g. git worktrees) run the suite at the same time.
+const PORT = Number(process.env.PW_PORT ?? 4173)
+
 /**
  * UI contract tests: a small set of user-visible promises checked in a real browser
  * against the production build, on a desktop and a phone viewport.
@@ -14,7 +17,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : undefined,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://localhost:4173',
+    baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
     reducedMotion: 'reduce',
   },
@@ -23,8 +26,8 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'npx vite build --logLevel error && npx vite preview --port 4173 --strictPort',
-    url: 'http://localhost:4173',
+    command: `npx vite build --logLevel error && npx vite preview --port ${PORT} --strictPort`,
+    url: `http://localhost:${PORT}`,
     stdout: 'ignore',
     // Always build and serve fresh: reusing a running server can test a stale build.
     reuseExistingServer: false,
