@@ -325,6 +325,7 @@ a {
   }
   .brand {
     gap: var(--space-2);
+    min-width: 0;
   }
   .brand-mark {
     width: 28px;
@@ -333,7 +334,8 @@ a {
   .wordmark {
     font-size: 0.95rem;
     font-stretch: 112%;
-    white-space: nowrap;
+    /* Stays on one line unless it can't fit its own row (narrow phones with large text). */
+    text-wrap: balance;
   }
   .foot-btn {
     padding: 6px 11px;
