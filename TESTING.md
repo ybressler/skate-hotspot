@@ -42,6 +42,11 @@ Each test is one promise to the user. If a refactor breaks one, the refactor is 
 14. A spot can be found, marked and described with the keyboard alone: opening the details moves focus into them, each chip group is one Tab stop that arrow keys move through, and Escape closes the details and puts focus back on the spot.
 15. Every Tab stop on the bench is visible and shows a focus ring (a 2 px outline, or the spot's own ring in the drawing).
 
+**Skates (`skates.spec.ts`)**
+16. Choosing speed or urban skates changes the boots, sizes and wheels on offer.
+17. Pain on one foot shows the matching fault on that skate in the Motion lab.
+18. Changing wheels or boot rebuilds the 3D skate but leaves the camera where the skater put it: the same view tab stays selected, the same spots stay visible, and a spot doesn't jump on screen.
+
 **Everywhere (`fixtures.ts`)**
 - Any console error or uncaught exception fails the test.
 - No network calls leave the machine: any request to another host is blocked (the app self-hosts its fonts).
