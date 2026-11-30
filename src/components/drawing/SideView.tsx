@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { f, smoothClosedPath, smoothOpenPath, type Pt } from '../../domain/geometry'
 import { URBAN_CUFF_RISE_MM, type SkateModel } from '../../domain/model'
 import { frameOutline } from '../../domain/frameShape'
+import { WHEELS } from '../../domain/equipment'
 import type { PainMark, ZoneId } from '../../domain/types'
 import { Defs, Label, Paper, ScaleBar } from './common'
 import { Markers } from './Markers'
@@ -116,7 +117,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
   const urban = model.kind === 'urban'
   const r = layout.wheels[0].d / 2
   const frameTop = urban ? -12 : -9
-  const axleH = frameTop - (r + 9)
+  const axleH = frameTop - (r + Math.min(9, WHEELS[layout.setup].deck))
   const groundH = axleH - r
 
   const uMin = tight ? -30 : Math.min(layout.runStartU, -14) - 18

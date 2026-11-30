@@ -34,14 +34,13 @@ export interface Geo {
 }
 
 /**
- * Wheels sit 3 mm apart, centred under the boot. Speed frames clear the wheels by
- * about 18 mm; urban frames and soles sit a little higher off the wheel.
+ * Wheels are centred under the boot at the frame's axle spacing, with the frame's top at its
+ * deck height above them. Urban soles sit a little higher off the frame.
  */
 export function geoFor(setup: WheelSetup, kind: SkateKind): Geo {
-  const { count, d } = WHEELS[setup]
-  const pitch = (d + 3) / 1000
-  const wheelX = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * pitch)
-  const frameTop = d / 1000 + (kind === 'urban' ? 0.022 : 0.018)
+  const { count, d, pitch, deck } = WHEELS[setup]
+  const wheelX = Array.from({ length: count }, (_, i) => ((i - (count - 1) / 2) * pitch) / 1000)
+  const frameTop = (d + deck) / 1000
   const insoleY = frameTop + (kind === 'urban' ? 0.018 : 0.013)
   return { kind, setup, wheelX, wheelR: d / 2000, frameTop, insoleY, ankleHeight: insoleY + 0.074 }
 }

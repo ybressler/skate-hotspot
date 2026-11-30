@@ -11,6 +11,9 @@ import type { Pt } from './geometry'
  * axle, the underside wraps a boss around each axle and arches up between the wheels, and each
  * bay between axles is lightened by three radiused triangular pockets forming a Warren truss.
  *
+ * Three-wheel race plates space the wheels well apart, so they are bridges instead (see
+ * `bridgeOutline`).
+ *
  * Urban plates are short, flat-topped (the boot sits on a flat mounting block) and mostly solid,
  * with bigger bosses and one large rounded cut-out per bay.
  */
@@ -40,6 +43,7 @@ export function frameOutline(
 ): FrameOutline {
   const urban = style === 'urban'
   const r = wheelR
+  if (!urban && axleX.length > 1 && axleX[1] - axleX[0] - 2 * r > r * 0.3) return bridgeOutline(axleX, r, top, mounts)
   const first = axleX[0]
   const last = axleX[axleX.length - 1]
   const boss = r * (urban ? 0.33 : 0.27)
@@ -189,8 +193,159 @@ export function frameOutline(
   return { outer, holes, axles: axleX.map((x) => [x, r] as const), boss, topAt: upper }
 }
 
-/** Rounds every corner of a polygon with arcs of radius `rad` (smaller where an edge is short). */
-function fillet(poly: Pt[], rad: number, segs = 3): Pt[] {
+/**
+ * A race plate whose wheels stand well apart (3×125): a beam just under the boot, a straight arm
+ * angling down to each end axle, as wide as the axle boss, and a V-shaped hanger down to each
+ * axle in between. Each arm carries a slot along it; beside each hanger, a pocket runs along the
+ * beam to a rib where the arm joins it.
+ */
+function bridgeOutline(axleX: number[], r: number, top: number, mounts: number[]): FrameOutline {
+  const n = axleX.length
+  const first = axleX[0]
+  const last = axleX[n - 1]
+  const boss = r * 0.19
+  const crestTop = top - r * 0.04
+  const yc = top - r * 0.5 // underside of the beam
+  const wall = r * 0.09
+  const post = r * 0.1 // clearance from a boss to the end of an arm slot
+  const rib = r * 0.14
+  const sH = 1.4 // hanger flanks, about 55 degrees
+
+  // Shoulders: where the top edge leaves the beam and runs straight down to the end boss.
+  const reach = ((last - first) / (n - 1)) * 0.4
+  const xsR = mounts.length ? Math.min(...mounts) - r * 0.1 : first + reach
+  const xsF = mounts.length ? Math.max(...mounts) + r * 0.1 : last - reach
+  // Tangent point on a boss seen from (px, py): sign +1 is the counter-clockwise one.
+  const tangent = (px: number, py: number, cx: number, sign: 1 | -1): Pt => {
+    const dx = px - cx
+    const dy = py - r
+    const a = Math.atan2(dy, dx) + sign * Math.acos(boss / Math.hypot(dx, dy))
+    return [cx + boss * Math.cos(a), r + boss * Math.sin(a)]
+  }
+  const TR = tangent(xsR, crestTop, first, 1)
+  const TF = tangent(xsF, crestTop, last, -1)
+  const sR = (crestTop - TR[1]) / (xsR - TR[0])
+  const sF = (crestTop - TF[1]) / (TF[0] - xsF)
+  // Where an underside edge of slope s leaves a boss: on its lower right (rising to the front) or
+  // lower left (rising to the rear). The end arms' undersides run parallel to their top edges.
+  const lowRight = (cx: number, s: number): Pt => [cx + (boss * s) / Math.hypot(1, s), r - boss / Math.hypot(1, s)]
+  const lowLeft = (cx: number, s: number): Pt => [cx - (boss * s) / Math.hypot(1, s), r - boss / Math.hypot(1, s)]
+
+  // Per bay: where the underside leaves each boss and where it meets the beam (or, if the bay is
+  // too short for a flat stretch, the apex where the two edges cross).
+  const bays = axleX.slice(1).map((b, j) => {
+    const a = axleX[j]
+    const sa = j === 0 ? sR : sH
+    const sb = j === n - 2 ? sF : sH
+    const ta = lowRight(a, sa)
+    const tb = lowLeft(b, sb)
+    let pa: Pt = [ta[0] + (yc - ta[1]) / sa, yc]
+    let pb: Pt = [tb[0] - (yc - tb[1]) / sb, yc]
+    if (pa[0] > pb[0]) {
+      const x = (tb[1] + sb * tb[0] - ta[1] + sa * ta[0]) / (sa + sb)
+      pa = pb = [x, ta[1] + sa * (x - ta[0])]
+    }
+    return { a, b, sa, sb, ta, tb, pa, pb }
+  })
+
+  const arcY = (x: number, cx: number) => r + Math.sqrt(Math.max(0, boss * boss - (x - cx) ** 2))
+  const lerp = (p: Pt, q: Pt, x: number) => p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0])
+  const upper = (x: number) =>
+    x <= TR[0]
+      ? arcY(x, first)
+      : x < xsR
+        ? lerp(TR, [xsR, crestTop], x)
+        : x <= xsF
+          ? crestTop
+          : x < TF[0]
+            ? lerp([xsF, crestTop], TF, x)
+            : arcY(x, last)
+
+  // Outline: key corners with a rounding radius each, arcs around the bosses.
+  const pts: Pt[] = []
+  const rads: number[] = []
+  const push = (p: Pt, rad = 0) => {
+    pts.push(p)
+    rads.push(rad)
+  }
+  const ang = (p: Pt, cx: number) => Math.atan2(p[1] - r, p[0] - cx)
+  const arc = (cx: number, from: number, to: number) => {
+    const steps = Math.max(2, Math.ceil((Math.abs(to - from) / Math.PI) * 18))
+    for (let i = 0; i <= steps; i++) {
+      const t = from + ((to - from) * i) / steps
+      push([cx + boss * Math.cos(t), r + boss * Math.sin(t)])
+    }
+  }
+  // Top edge, rear to front, then around the front boss from the arm's top edge to its underside.
+  push([xsR, crestTop], r * 0.6)
+  push([xsF, crestTop], r * 0.6)
+  arc(last, ang(TF, last), ang(lowLeft(last, sF), last))
+  // Underside, front to rear: up to the beam, along it, down and around the next boss.
+  for (let j = bays.length - 1; j >= 0; j--) {
+    const { a, ta, pa, pb } = bays[j]
+    push(pb, r * 0.3)
+    if (pa !== pb) push(pa, r * 0.3)
+    arc(a, ang(ta, a), j === 0 ? ang(TR, first) - 2 * Math.PI : ang(lowLeft(a, sH), a))
+  }
+  const outer = fillet(pts, rads, 8)
+
+  const holes: Pt[][] = []
+  const hiFlat = crestTop - wall
+  const loFlat = yc + wall
+  // A slot along an end arm: a stadium inside the strip, from clear of the boss to where the
+  // arm's underside meets the beam.
+  const armSlot = (cx: number, dir: 1 | -1, s: number, junction: Pt) => {
+    const k = Math.hypot(1, s)
+    const u: Pt = [dir / k, s / k] // up the arm, toward the middle
+    const nU: Pt = [-dir * s / k, 1 / k] // across it, upward
+    const t0 = boss + post
+    const t1 = (junction[0] - cx) * u[0] + (junction[1] - r) * u[1] - wall
+    const w = boss - wall
+    if (t1 - t0 < w * 2) return
+    const at = (t: number, side: number): Pt => [cx + t * u[0] + side * w * nU[0], r + t * u[1] + side * w * nU[1]]
+    holes.push(fillet([at(t0, 1), at(t1, 1), at(t1, -1), at(t0, -1)], w * 0.95, 6))
+  }
+  const pocket = (poly: Pt[]) => holes.push(fillet(poly, r * 0.08))
+  for (const [j, { a, b, sa, sb, ta, tb, pa, pb }] of bays.entries()) {
+    const v = pa === pb
+    const armA = j === 0
+    const armB = j === n - 2
+    if (armA) armSlot(first, 1, sR, pa)
+    if (armB) armSlot(last, -1, sF, pb)
+    // The beam pockets beside the hangers end at a rib: where an arm joins, or mid-bay.
+    const xl = armB ? pb[0] - rib : (pa[0] + pb[0]) / 2 - rib / 2
+    const xr = armA ? pa[0] + rib : (pa[0] + pb[0]) / 2 + rib / 2
+    const flankA = (x: number) => ta[1] + sa * (x - ta[0]) + wall * Math.hypot(1, sa)
+    const flankB = (x: number) => tb[1] + sb * (tb[0] - x) + wall * Math.hypot(1, sb)
+    const paIn: Pt = [pa[0] - (wall * (Math.hypot(1, sa) - 1)) / sa, loFlat]
+    const pbIn: Pt = [pb[0] + (wall * (Math.hypot(1, sb) - 1)) / sb, loFlat]
+    if (!armA) {
+      // Beside the hanger at a: its strut over the axle is as wide as the boss.
+      const xe = a + boss
+      const bot: Pt[] = v || xl <= paIn[0] ? [[xl, flankA(xl)]] : [[xl, loFlat], paIn]
+      // Floor the pocket above the flank so its corner by the post isn't a sliver.
+      const floor = flankA(xe) + r * 0.25
+      if (xl - xe > r * 0.2 && hiFlat - bot[0][1] > r * 0.12 && hiFlat - floor > r * 0.12)
+        pocket([[xe, hiFlat], [xl, hiFlat], ...bot, [xe + (r * 0.25) / sa, floor], [xe, floor]])
+    }
+    if (!armB) {
+      // Beside the hanger at b.
+      const xe = b - boss
+      const bot: Pt[] = v || xr >= pbIn[0] ? [[xr, flankB(xr)]] : [[xr, loFlat], pbIn]
+      const floor = flankB(xe) + r * 0.25
+      if (xe - xr > r * 0.2 && hiFlat - bot[0][1] > r * 0.12 && hiFlat - floor > r * 0.12)
+        pocket([[xr, hiFlat], [xe, hiFlat], [xe, floor], [xe - (r * 0.25) / sb, floor], ...bot.slice().reverse()])
+    }
+  }
+
+  return { outer, holes, axles: axleX.map((x) => [x, r] as const), boss, topAt: upper }
+}
+
+/**
+ * Rounds every corner of a polygon with arcs of radius `rad` (smaller where an edge is short).
+ * `rad` may give one radius per corner; a corner with radius 0 stays sharp.
+ */
+function fillet(poly: Pt[], rad: number | number[], segs = 3): Pt[] {
   const n = poly.length
   const out: Pt[] = []
   for (let i = 0; i < n; i++) {
@@ -200,6 +355,11 @@ function fillet(poly: Pt[], rad: number, segs = 3): Pt[] {
     const la = Math.hypot(ax - px, ay - py)
     const lb = Math.hypot(bx - px, by - py)
     if (la < 1e-9 || lb < 1e-9) continue
+    const rr = typeof rad === 'number' ? rad : rad[i]
+    if (rr <= 0) {
+      out.push(poly[i])
+      continue
+    }
     const v1 = [(ax - px) / la, (ay - py) / la]
     const v2 = [(bx - px) / lb, (by - py) / lb]
     const ang = Math.acos(Math.max(-1, Math.min(1, v1[0] * v2[0] + v1[1] * v2[1])))
@@ -208,7 +368,7 @@ function fillet(poly: Pt[], rad: number, segs = 3): Pt[] {
       out.push(poly[i])
       continue
     }
-    const t = Math.min(rad / Math.tan(ang / 2), 0.45 * Math.min(la, lb))
+    const t = Math.min(rr / Math.tan(ang / 2), 0.45 * Math.min(la, lb))
     const r = t * Math.tan(ang / 2)
     const bis = [v1[0] + v2[0], v1[1] + v2[1]]
     const bl = Math.hypot(bis[0], bis[1])

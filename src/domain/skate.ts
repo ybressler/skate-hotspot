@@ -23,7 +23,7 @@ export interface SkateLayout {
 export function skateLayout(skater: SkaterAnswers, bootLengthMm: number, frame: FramePosition): SkateLayout {
   const mount = bootOf(skater).mount.spacing(skater.bootSize)
   const setup = wheelsOf(skater)
-  const { count, d } = WHEELS[setup]
+  const { count, d, pitch } = WHEELS[setup]
 
   // Mounts sit either side of the boot's midfoot.
   const mid = bootLengthMm * 0.455
@@ -32,7 +32,6 @@ export function skateLayout(skater: SkaterAnswers, bootLengthMm: number, frame: 
 
   // Frame centred between the mounts, shifted by any fore/aft slot adjustment.
   const centre = (rearMountU + frontMountU) / 2 + frame.foreAftMm
-  const pitch = d + 3
   const wheels = Array.from({ length: count }, (_, i) => ({
     u: centre + (i - (count - 1) / 2) * pitch,
     d,

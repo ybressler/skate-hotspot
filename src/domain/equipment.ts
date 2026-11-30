@@ -14,13 +14,24 @@ export interface WheelSpec {
   count: number
   /** Wheel diameter, mm. */
   d: number
+  /**
+   * Axle-to-axle spacing, mm. Four-wheel frames pack the wheels about 3 mm apart. Three-wheel
+   * 3×125 race frames are as long as a 4×110 one (Bont CXXV 12.8", Supercell 13.0"; Powerslide
+   * quotes a 330 mm wheelbase), which leaves about 4 cm between wheels.
+   */
+  pitch: number
+  /**
+   * How far the top of the frame stands above the wheels, mm. A 3×125 frame is low-deck: the
+   * sole only just clears the middle wheel, and the end wheels rise beside the toe and heel.
+   */
+  deck: number
   label: string
 }
 
 export const WHEELS: Record<WheelSetup, WheelSpec> = {
-  '4x110': { count: 4, d: 110, label: '4×110' },
-  '3x125': { count: 3, d: 125, label: '3×125' },
-  '4x80': { count: 4, d: 80, label: '4×80' },
+  '4x110': { count: 4, d: 110, pitch: 113, deck: 18, label: '4×110' },
+  '3x125': { count: 3, d: 125, pitch: 165, deck: 6, label: '3×125' },
+  '4x80': { count: 4, d: 80, pitch: 83, deck: 22, label: '4×80' },
 }
 
 export type MoldMethod = 'oven' | 'heat-gun' | 'liner' | 'none'
