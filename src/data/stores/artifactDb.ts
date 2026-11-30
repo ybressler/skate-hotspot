@@ -1,7 +1,7 @@
 import type { RuntimeDb, RuntimeDbError, RuntimeUser } from '../claude-runtime'
 import { MAX_ENTRIES_PER_CONTRIBUTOR, type Outcome, type StoredSubmission, type Submission } from '../schema'
 import type { ContributionStore } from '../store'
-import { StoreError, newSubmissionId } from '../storeUtil'
+import { SUBMISSION_ID, StoreError, newSubmissionId } from '../storeUtil'
 import { validateSubmission } from '../validate'
 
 /**
@@ -28,7 +28,8 @@ export async function connectArtifactDb(): Promise<ContributionStore | null> {
   const [db, user] = caps
   if (!db || !user) return null
   const uid = await user.id()
-  if (!uid) return null
+  // The id becomes a document path segment, so it must be exactly one plain segment.
+  if (!uid || !/^[A-Za-z0-9_\-.~:@+]{1,200}$/.test(uid) || uid === '.' || uid === '..') return null
   const [isOwner, canEdit, canWrite] = await Promise.all([user.isOwner(), user.canEdit(), user.can('data.write')])
   return createArtifactStore({ db, user, uid, canReadAll: isOwner || canEdit, canWrite })
 }
@@ -122,10 +123,10 @@ const VIEW_ONLY = 'This page is view-only for you, so it can’t save contributi
 /** Shared data is untrusted: keep only entries that pass validation. */
 function cleanEntries(raw: unknown): StoredSubmission[] {
   if (!Array.isArray(raw)) return []
-  return raw.flatMap((e) => {
+  return raw.slice(0, MAX_ENTRIES_PER_CONTRIBUTOR).flatMap((e) => {
     if (!e || typeof e !== 'object') return []
     const { id, submission } = e as { id?: unknown; submission?: unknown }
-    if (typeof id !== 'string' || !/^s_[a-z0-9]{1,16}$/.test(id)) return []
+    if (typeof id !== 'string' || !SUBMISSION_ID.test(id)) return []
     const checked = validateSubmission(submission)
     return checked.ok ? [{ id, submission: checked.value }] : []
   })

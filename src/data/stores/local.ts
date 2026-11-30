@@ -1,6 +1,6 @@
 import { MAX_ENTRIES_PER_CONTRIBUTOR, type Outcome, type StoredSubmission, type Submission } from '../schema'
 import type { ContributionStore } from '../store'
-import { StoreError, newSubmissionId } from '../storeUtil'
+import { SUBMISSION_ID, StoreError, newSubmissionId } from '../storeUtil'
 import { validateSubmission } from '../validate'
 
 const KEY = 'skate-hotspot/contributions/v1'
@@ -23,10 +23,10 @@ export function createLocalStore(storage: StorageLike | null = safeLocalStorage(
       if (!raw) return []
       const parsed = JSON.parse(raw) as unknown
       if (!Array.isArray(parsed)) return []
-      return parsed.flatMap((e) => {
+      return parsed.slice(0, MAX_ENTRIES_PER_CONTRIBUTOR).flatMap((e) => {
         const checked = validateSubmission((e as StoredSubmission)?.submission)
         const id = (e as StoredSubmission)?.id
-        return checked.ok && typeof id === 'string' ? [{ id, submission: checked.value }] : []
+        return checked.ok && typeof id === 'string' && SUBMISSION_ID.test(id) ? [{ id, submission: checked.value }] : []
       })
     } catch {
       return []
@@ -65,8 +65,11 @@ export function createLocalStore(storage: StorageLike | null = safeLocalStorage(
     },
     async setOutcomes(id: string, outcomes: Outcome[]) {
       const entries = read()
-      if (!entries.some((e) => e.id === id)) throw new StoreError('not_found', 'That contribution no longer exists.')
-      write(entries.map((e) => (e.id === id ? { ...e, submission: { ...e.submission, outcomes } } : e)))
+      const target = entries.find((e) => e.id === id)
+      if (!target) throw new StoreError('not_found', 'That contribution no longer exists.')
+      const checked = validateSubmission({ ...target.submission, outcomes })
+      if (!checked.ok) throw new StoreError('invalid', `Those outcomes can’t be saved: ${checked.errors[0]}`)
+      write(entries.map((e) => (e.id === id ? { ...e, submission: checked.value } : e)))
     },
     async all() {
       return read()

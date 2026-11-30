@@ -8,6 +8,9 @@ export class StoreError extends Error {
   }
 }
 
+/** The shape of ids made by newSubmissionId. */
+export const SUBMISSION_ID = /^s_[a-z0-9]{1,16}$/
+
 /** Short random id for a submission. Not derived from anything about the person. */
 export function newSubmissionId(): string {
   const bytes = new Uint8Array(8)

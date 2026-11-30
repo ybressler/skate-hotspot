@@ -94,7 +94,9 @@ To collect from other people, share the page with **Contributor** access, or org
 
 ### Self-hosted endpoint
 
-Set `VITE_COLLECT_URL=https://your.server/api` at build time. It must be `https://`, or `http://localhost` for development. The contributor id is a random token the browser keeps in `localStorage`. It isn't derived from anything about the person.
+Set `VITE_COLLECT_URL=https://your.server/api` at build time. It must be `https://`, or `http://localhost` for development, with no username, password, query or fragment. The public build's Content Security Policy allows `fetch` to that origin and no other. The contributor id is a random token the browser keeps in `localStorage`. It isn't derived from anything about the person.
+
+The client sends no cookies (`credentials: 'omit'`) and no referrer, refuses redirects, and gives up after 15 seconds. It accepts only `application/json` replies under 1 MB, and it validates every entry and id the server returns before showing it.
 
 | Method and path | Body | Response |
 |---|---|---|
@@ -108,7 +110,8 @@ The server should:
 - run the same validation (`validateSubmission` can be imported directly in a Node server);
 - only let a contributor id touch its own entries;
 - never log IP addresses next to submissions;
-- send CORS headers for the page's origin;
+- send CORS headers for the page's origin (`https://skaterpain.com`), without `Access-Control-Allow-Credentials`;
+- return ids matching `[A-Za-z0-9_-]{1,64}` and `content-type: application/json`;
 - return `429` when rate limiting. The client shows "Too many requests".
 
 Reading all submissions back is an admin task for the server, so this adapter doesn't offer the dashboard.

@@ -10,6 +10,7 @@ import type {
 import type { Action as FixAction } from '../engine/types'
 import { normalizeSkater } from '../domain/equipment'
 import { EXAMPLE_SESSION, blankSession } from './examples'
+import { sanitizeSession } from './sanitize'
 
 const STORAGE_KEY = 'skate-hotspot/session/v1'
 
@@ -101,14 +102,21 @@ function withFoot(s: SessionState, side: Side, fn: (f: SessionState['feet'][Side
   return { ...s, feet: { ...s.feet, [side]: fn(s.feet[side]) } }
 }
 
+/** Saved data is untrusted: it is rebuilt field by field, and anything unusable falls back to the example. */
+export function loadSession(raw: string | null): SessionState {
+  if (!raw || raw.length > 500_000) return EXAMPLE_SESSION
+  try {
+    return sanitizeSession(JSON.parse(raw)) ?? EXAMPLE_SESSION
+  } catch {
+    return EXAMPLE_SESSION
+  }
+}
+
 function load(): SessionState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return EXAMPLE_SESSION
-    const parsed = JSON.parse(raw) as SessionState
-    if (parsed?.version !== 1 || !parsed.feet?.L || !parsed.feet?.R) return EXAMPLE_SESSION
-    return { ...parsed, skater: normalizeSkater(parsed.skater ?? {}) }
+    return loadSession(localStorage.getItem(STORAGE_KEY))
   } catch {
+    // Storage blocked (private mode, site data off): start from the example.
     return EXAMPLE_SESSION
   }
 }
