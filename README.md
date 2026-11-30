@@ -16,6 +16,8 @@ The app has three sections, linked from the header and from the URL hash (`#moti
 
 Every push to `main` runs CI (`.github/workflows/ci.yml`). When CI passes, `.github/workflows/pages.yml` builds that exact commit with `npm run build:pages` and publishes it to GitHub Pages at `skaterpain.com`. The custom domain is set in the repo's Pages settings, and DNS is at GoDaddy. The build uses relative paths, so it works both at the domain root and at `ybressler.github.io/skate-hotspot`. A failing build or test never goes live. To redeploy without a new commit, run the "Deploy site" workflow from the Actions tab.
 
+The Pages build (`vite build --mode pages`) also gets what GitHub Pages can't send as headers, from `build/delivery.ts`: a strict Content Security Policy and a referrer policy as `<meta>` tags, plus preloads for the two fonts above the fold. Fonts are self-hosted (`src/styles/fonts.css`), so the site makes no third-party requests. The UI tests run against this same build, so anything the policy blocks fails CI. `public/` holds the link-preview image, icons, web manifest, `robots.txt`, `sitemap.xml`, a `404.html` that sends visitors home, and `/.well-known/security.txt`. That file has an `Expires` date of 2027-11-29, so renew it before then.
+
 On the public site, contributions are saved only on the visitor's device, because there is no shared database there. To collect them centrally, build with `VITE_COLLECT_URL` pointing at an endpoint that implements the HTTP contract in DATA.md. The claude.ai page uses its own database instead.
 
 ## Running it

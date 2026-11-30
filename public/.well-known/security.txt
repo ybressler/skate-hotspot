@@ -1,0 +1,5 @@
+Contact: https://github.com/ybressler/skate-hotspot/security/advisories/new
+Policy: https://github.com/ybressler/skate-hotspot/blob/main/SECURITY.md
+Canonical: https://skaterpain.com/.well-known/security.txt
+Preferred-Languages: en
+Expires: 2027-11-29T00:00:00.000Z
