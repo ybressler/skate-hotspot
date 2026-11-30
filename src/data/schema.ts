@@ -1,4 +1,4 @@
-import type { WheelSetup } from '../domain/bont'
+import type { BootId, SkateKind, UrbanMount, WheelSetup } from '../domain/equipment'
 import type {
   Bump,
   FootAnswers,
@@ -25,7 +25,8 @@ import type { Confidence } from '../engine/types'
  * See DATA.md for the reasoning behind each field.
  */
 
-export const SCHEMA_VERSION = 1
+/** 2: boot carries the skate kind and model (v1 was Bont Eclipse only). */
+export const SCHEMA_VERSION = 2
 /** Bump when the app changes in a way that affects what gets collected. */
 export const APP_VERSION = '0.2.0'
 export const CONSENT_VERSION = 1
@@ -115,7 +116,10 @@ export interface Submission {
   /** YYYY-MM only. */
   createdMonth: string
   boot: {
-    model: 'Bont Eclipse'
+    kind: SkateKind
+    model: BootId
+    urbanMount?: UrbanMount
+    /** Bont mm size for speed boots, EU size for urban skates. */
     size?: number
     wheels?: WheelSetup
     heatMolded?: SkaterAnswers['heatMolded']

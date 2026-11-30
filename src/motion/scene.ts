@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { lastOutline } from '../domain/geometry'
 import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
-import { BODY, type Pose, type Vec3 } from './kinematics'
+import { BODY, DEFAULT_GEO, type Geo, type Pose, type Vec3 } from './kinematics'
 import type { ZoneLoad } from './load'
 
 export interface SceneColors {
@@ -34,10 +34,9 @@ export interface Anchor {
 const FOOT_L = 0.265
 const FOOT_W = 0.1
 const BOOT_CENTRE = 0.455 // fraction of length above the frame centre
-const INSOLE_Y = 0.131
-const WHEEL_R = 0.05
-const WHEEL_X = [-0.155, -0.052, 0.052, 0.155]
 const SPEED = 4 // m/s, visual
+/** Urban cuffs rise about 5 cm higher than a low speed cuff. */
+const URBAN_CUFF_RISE = 0.055
 
 /** Spot positions on the boot: [u fraction of length, h metres above insole, v fraction of width (+ lateral)]. */
 const ZONE3D: Record<ZoneId, [number, number, number]> = {
@@ -80,18 +79,37 @@ const TOP: [number, number][] = [
   [1.05, 0.02],
 ]
 
-function topAt(u: number) {
-  for (let i = 0; i < TOP.length - 1; i++) {
-    const [u0, h0] = TOP[i]
-    const [u1, h1] = TOP[i + 1]
+/** Urban shells are taller at the cuff and a little fuller over the toes. */
+const TOP_URBAN: [number, number][] = [
+  [-0.05, 0.178],
+  [0.12, 0.178],
+  [0.26, 0.172],
+  [0.33, 0.15],
+  [0.37, 0.115],
+  [0.43, 0.085],
+  [0.5, 0.072],
+  [0.6, 0.062],
+  [0.7, 0.055],
+  [0.82, 0.049],
+  [0.92, 0.043],
+  [0.975, 0.036],
+  [1.05, 0.024],
+]
+
+function topAt(u: number, urban = false) {
+  const table = urban ? TOP_URBAN : TOP
+  for (let i = 0; i < table.length - 1; i++) {
+    const [u0, h0] = table[i]
+    const [u1, h1] = table[i + 1]
     if (u >= u0 && u <= u1) return h0 + ((h1 - h0) * (u - u0)) / (u1 - u0)
   }
-  return u < TOP[0][0] ? TOP[0][1] : TOP[TOP.length - 1][1]
+  return u < table[0][0] ? table[0][1] : table[table.length - 1][1]
 }
 
-export function zoneLocal(zone: ZoneId, s: 1 | -1): THREE.Vector3 {
+export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THREE.Vector3 {
   const [u, h, v] = ZONE3D[zone]
-  return new THREE.Vector3(u * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + h, s * v * FOOT_W)
+  const rise = geo.kind === 'urban' && zone.startsWith('cuff') ? URBAN_CUFF_RISE : 0
+  return new THREE.Vector3(u * FOOT_L - BOOT_CENTRE * FOOT_L, geo.insoleY + h + rise, s * v * FOOT_W)
 }
 
 const v3 = (p: Vec3) => new THREE.Vector3(p[0], p[1], p[2])
@@ -115,7 +133,7 @@ export class SkaterScene {
   private disposables: { dispose(): void }[] = []
   private resizeObs: ResizeObserver
 
-  private mats!: Record<'body' | 'carbon' | 'frame' | 'wheel' | 'hub' | 'joint', THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>
+  private mats!: Record<'body' | 'carbon' | 'plastic' | 'frame' | 'wheel' | 'hub' | 'joint', THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>
   private floorTex!: THREE.CanvasTexture
   private floorMat!: THREE.MeshStandardMaterial
   private hemi!: THREE.HemisphereLight
@@ -138,9 +156,11 @@ export class SkaterScene {
   tick?: (dt: number) => { pose: Pose; loads: Record<Side, ZoneLoad> } | undefined
 
   private marks: Record<Side, PainMark[]> = { L: [], R: [] }
+  private geo: Geo
 
-  constructor(container: HTMLElement, colors: SceneColors) {
+  constructor(container: HTMLElement, colors: SceneColors, geo: Geo = DEFAULT_GEO) {
     this.container = container
+    this.geo = geo
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
@@ -231,6 +251,7 @@ export class SkaterScene {
         clearcoatRoughness: 0.2,
         map: twill,
       }),
+      plastic: new THREE.MeshStandardMaterial({ color: colors.carbon, roughness: 0.55, metalness: 0 }),
       frame: new THREE.MeshStandardMaterial({ color: colors.frame, roughness: 0.3, metalness: 0.7 }),
       wheel: new THREE.MeshStandardMaterial({ color: colors.wheel, roughness: 0.6, metalness: 0 }),
       hub: new THREE.MeshStandardMaterial({ color: colors.hub, roughness: 0.35, metalness: 0.6 }),
@@ -284,6 +305,12 @@ export class SkaterScene {
   }
 
   private buildSkate(s: 1 | -1): SkateRig {
+    const geo = this.geo
+    const urban = geo.kind === 'urban'
+    const shellMat = urban ? this.mats.plastic : this.mats.carbon
+    const INSOLE_Y = geo.insoleY
+    const WHEEL_R = geo.wheelR
+    const WHEEL_X = geo.wheelX
     const group = new THREE.Group()
     group.matrixAutoUpdate = false
     this.scene.add(group)
@@ -310,17 +337,35 @@ export class SkaterScene {
       const z = pos.getZ(i)
       const u = (x + BOOT_CENTRE * FOOT_L) / FOOT_L
       const k = Math.min(1, Math.max(0, y)) // 0 at sole, 1 at top
-      const top = topAt(u)
+      const top = topAt(u, urban)
       const ny = -SOLE + k * (top + SOLE) + (y > 1 ? (y - 1) * 0.6 : y < 0 ? y * 0.6 : 0)
       // Taper the upper toward the leg and over the toes.
       const taper = 1 - k * (u < 0.35 ? 0.08 : u > 0.7 ? 0.18 : 0.1)
       pos.setXYZ(i, x, INSOLE_Y + ny, z * taper)
     }
     g.computeVertexNormals()
-    const boot = new THREE.Mesh(g, this.mats.carbon)
+    const boot = new THREE.Mesh(g, shellMat)
     boot.castShadow = true
     group.add(boot)
     this.track(g)
+
+    if (urban) {
+      // Cuff hinge rivets and a buckle strap across the cuff.
+      const rivetG = new THREE.CylinderGeometry(0.009, 0.009, 0.004, 16)
+      rivetG.rotateX(Math.PI / 2)
+      this.track(rivetG)
+      for (const side of [-1, 1]) {
+        const rivet = new THREE.Mesh(rivetG, this.mats.hub)
+        rivet.position.set(0.17 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + 0.072, side * FOOT_W * 0.45)
+        group.add(rivet)
+      }
+      const strapG = new THREE.BoxGeometry(0.03, 0.012, FOOT_W * 0.95)
+      this.track(strapG)
+      const strap = new THREE.Mesh(strapG, this.mats.hub)
+      strap.position.set(0.22 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + 0.15, 0)
+      strap.rotation.z = -0.5
+      group.add(strap)
+    }
 
     // Cuff roll and lace cover, for a recognisable speed boot.
     const rollCurve = new THREE.CatmullRomCurve3(
@@ -328,18 +373,18 @@ export class SkaterScene {
         const side = i < 4 ? 1 : i > 4 ? -1 : 0
         return new THREE.Vector3(
           u * FOOT_L - BOOT_CENTRE * FOOT_L,
-          INSOLE_Y + topAt(u) + 0.002,
+          INSOLE_Y + topAt(u, urban) + 0.002,
           side * s * FOOT_W * (0.36 + (u > 0.25 ? -0.06 : 0)),
         )
       }),
     )
     const rollG = new THREE.TubeGeometry(rollCurve, 40, 0.007, 8, false)
-    const roll = new THREE.Mesh(rollG, this.mats.carbon)
+    const roll = new THREE.Mesh(rollG, shellMat)
     group.add(roll)
     this.track(rollG)
     const laceG = new THREE.BoxGeometry(FOOT_L * 0.36, 0.006, FOOT_W * 0.28)
     const lace = new THREE.Mesh(laceG, this.mats.hub)
-    lace.position.set(0.56 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + topAt(0.56) + 0.004, 0)
+    lace.position.set(0.56 * FOOT_L - BOOT_CENTRE * FOOT_L, INSOLE_Y + topAt(0.56, urban) + 0.004, 0)
     lace.rotation.z = -0.32
     group.add(lace)
     this.track(laceG)
@@ -347,11 +392,11 @@ export class SkaterScene {
     // Frame: two rails with windows between the axles, a bridge and mount blocks.
     const rail = new THREE.Shape()
     const x0 = WHEEL_X[0] - 0.03
-    const x1 = WHEEL_X[3] + 0.03
-    const top = 0.118
+    const x1 = WHEEL_X[WHEEL_X.length - 1] + 0.03
+    const top = geo.frameTop
     const bottom = WHEEL_R - 0.013
     roundedRect(rail, x0, bottom, x1 - x0, top - bottom, 0.012)
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < WHEEL_X.length - 1; i++) {
       const hole = new THREE.Path()
       const a = WHEEL_X[i] + 0.016
       const b = WHEEL_X[i + 1] - 0.016
@@ -373,7 +418,8 @@ export class SkaterScene {
     this.track(bridgeG)
     const blockG = new THREE.BoxGeometry(0.03, 0.007, 0.03)
     this.track(blockG)
-    for (const bx of [-0.0975, 0.0975]) {
+    const halfMount = urban ? 0.0835 : 0.0975
+    for (const bx of [-halfMount, halfMount]) {
       const block = new THREE.Mesh(blockG, this.mats.hub)
       block.position.set(bx, top + 0.009, 0)
       group.add(block)
@@ -418,7 +464,7 @@ export class SkaterScene {
     const pinG = new THREE.RingGeometry(0.014, 0.019, 32)
     this.track(glowG, pinG)
     for (const z of ZONES) {
-      const p = zoneLocal(z.id, s)
+      const p = zoneLocal(z.id, s, geo)
       const mat = new THREE.MeshBasicMaterial({
         color: this.heatColors[1],
         transparent: true,
@@ -477,6 +523,7 @@ export class SkaterScene {
     this.mats.body.color.set(c.body)
     this.mats.joint.color.set(c.body)
     this.mats.carbon.color.set(c.carbon)
+    this.mats.plastic.color.set(c.carbon)
     this.mats.frame.color.set(c.frame)
     this.mats.wheel.color.set(c.wheel)
     this.mats.hub.color.set(c.hub)
@@ -565,7 +612,7 @@ export class SkaterScene {
       this.dirty = true
     }
     if (this.playing) {
-      this.wheelAngle -= (SPEED * dt) / WHEEL_R
+      this.wheelAngle -= (SPEED * dt) / this.geo.wheelR
       this.floorTex.offset.x += (SPEED * dt) / 3
     }
     if (this.camTween) {
@@ -662,8 +709,8 @@ export class SkaterScene {
       const leg = p.legs[side]
       proj(`knee-${side}`, v3(leg.knee))
       const rig = this.skates[side]
-      proj(`skate-${side}`, new THREE.Vector3(0.12, 0.2, 0).applyMatrix4(rig.group.matrix))
-      for (const m of this.marks[side]) proj(`mark-${side}-${m.zone}`, zoneLocal(m.zone, side === 'R' ? 1 : -1).applyMatrix4(rig.group.matrix))
+      proj(`skate-${side}`, new THREE.Vector3(0.12, this.geo.insoleY + 0.07, 0).applyMatrix4(rig.group.matrix))
+      for (const m of this.marks[side]) proj(`mark-${side}-${m.zone}`, zoneLocal(m.zone, side === 'R' ? 1 : -1, this.geo).applyMatrix4(rig.group.matrix))
     }
     proj('trunk', v3(p.chest).add(new THREE.Vector3(0, 0.16, 0)))
     return out

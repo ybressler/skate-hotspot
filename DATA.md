@@ -14,7 +14,7 @@ Schema version 1 (`src/data/schema.ts`). Every field is optional unless marked r
 | `appVersion` (required) | e.g. `0.2.0` | Which app build produced it |
 | `knowledgeVersion` (required) | e.g. `kb-1a2b3c4d`, a fingerprint of the rules | Ties `diagnosis` to the exact rule weights that produced it |
 | `createdMonth` (required) | `YYYY-MM` | Coarse timing without an exact date |
-| `boot` | model (always "Bont Eclipse"), size, wheels, molding history, sessions in the boots | Context for fit findings |
+| `boot` | kind (speed or urban), model (a Bont speed boot, or urban), size (Bont mm or EU), wheels, molding history, sessions in the boots | Context for fit findings. Schema v2 added kind and model; v1 was Bont Eclipse only |
 | `skater` | experience, insole, socks, lacing pattern and tension, technique flags (yes/no/unsure) | Inputs the rules read |
 | `feet.L`, `feet.R` (required) | foot length (nearest 5 mm), width (nearest 2 mm), arch, instep, bumps, skate tests, stretched spots, frame position (nearest 0.5 mm), pain marks, and the diagnosis | The core signal |
 | `feet.*.marks` | spot, sensation, severity 1–3, when it happens, how soon it starts, and for ankle bones where on the bone | Where it hurts |

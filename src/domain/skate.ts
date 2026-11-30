@@ -1,4 +1,4 @@
-import { ECLIPSE, type WheelSetup } from './bont'
+import { WHEELS, bootOf, wheelsOf, type WheelSetup } from './equipment'
 import type { FramePosition, SkaterAnswers } from './types'
 
 /**
@@ -6,7 +6,7 @@ import type { FramePosition, SkaterAnswers } from './types'
  * v + = lateral). Used by the drawing.
  */
 export interface SkateLayout {
-  mount: 165 | 195
+  mount: number
   setup: WheelSetup
   /** Mount bolt positions along the boot, mm from the heel. */
   rearMountU: number
@@ -20,12 +20,10 @@ export interface SkateLayout {
   wheels: { u: number; d: number }[]
 }
 
-export const DEFAULT_SETUP: WheelSetup = '4x100'
-
 export function skateLayout(skater: SkaterAnswers, bootLengthMm: number, frame: FramePosition): SkateLayout {
-  const mount = ECLIPSE.mountFor(skater.bootSize)
-  const setup = skater.wheels ?? DEFAULT_SETUP
-  const { count, d } = ECLIPSE.wheelSetups[setup]
+  const mount = bootOf(skater).mount.spacing(skater.bootSize)
+  const setup = wheelsOf(skater)
+  const { count, d } = WHEELS[setup]
 
   // Mounts sit either side of the boot's midfoot.
   const mid = bootLengthMm * 0.455

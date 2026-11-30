@@ -1,13 +1,18 @@
 import { RAYS, footOutline, lastOutline, type Pt } from './geometry'
 import { analyseSizing, type SizingResult } from './sizing'
 import { skateLayout, type SkateLayout } from './skate'
+import { bootOf, type SkateKind } from './equipment'
 import type { FramePosition, SessionState, Side } from './types'
 
 export const DEFAULT_FOOT = { lengthMm: 265, widthMm: 100 }
 
+/** Urban cuffs rise about 55 mm higher than a low speed cuff; cuff-rim spots move with them. */
+export const URBAN_CUFF_RISE_MM = 55
+
 /** Everything the drawing needs for one foot, in anatomical mm. */
 export interface SkateModel {
   side: Side
+  kind: SkateKind
   footL: number
   footW: number
   /** True when the skater entered both foot measurements. */
@@ -36,6 +41,7 @@ export function buildSkateModel(session: SessionState, side: Side, frameOverride
   const layout = skateLayout(session.skater, bootL, frame)
   return {
     side,
+    kind: bootOf(session.skater).kind,
     footL,
     footW,
     measured: a.lengthMm !== undefined && a.widthMm !== undefined,

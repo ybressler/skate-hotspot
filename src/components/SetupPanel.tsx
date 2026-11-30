@@ -1,7 +1,8 @@
 import type { Dispatch } from 'react'
-import { ECLIPSE, sizeRow } from '../domain/bont'
+import { sizeRow } from '../domain/bont'
+import { bootOf, euToFootMm } from '../domain/equipment'
 import type { SkateModel } from '../domain/model'
-import { QUESTION_BY_ID } from '../domain/questions'
+import { resolveQuestion } from '../domain/questions'
 import type { FramePosition, SessionState, Side } from '../domain/types'
 import type { QuestionId } from '../engine/types'
 import { getAnswer, setAnswer } from '../state/answers'
@@ -21,8 +22,14 @@ interface Props {
 const sideName = (s: Side) => (s === 'R' ? 'Right' : 'Left')
 
 export function SetupPanel({ session, side, model, proposed, dispatch }: Props) {
+  const boot = bootOf(session.skater)
   const sections: { id: string; title: string; perFoot?: boolean; qs: QuestionId[]; open?: boolean }[] = [
-    { id: 'skate', title: 'Your Eclipse', qs: ['skater.bootSize', 'skater.wheels', 'skater.heatMolded', 'skater.sessions', 'skater.frameSet'], open: true },
+    {
+      id: 'skate',
+      title: boot.kind === 'urban' ? 'Your urban skates' : `Your ${boot.short}`,
+      qs: ['skater.kind', 'skater.boot', 'skater.urbanMount', 'skater.bootSize', 'skater.wheels', 'skater.heatMolded', 'skater.sessions', 'skater.frameSet'],
+      open: true,
+    },
     { id: 'foot', title: `${sideName(side)} foot`, perFoot: true, qs: ['foot.lengthMm', 'foot.widthMm', 'foot.arch', 'foot.instep', 'foot.bumps', 'foot.toeRoom', 'foot.heelLift', 'foot.stretched'], open: true },
     { id: 'tests', title: `Skate tests · ${sideName(side).toLowerCase()}`, perFoot: true, qs: ['foot.balanceTip', 'foot.ankleRoll', 'foot.wear'] },
     { id: 'lacing', title: 'Lacing, insole and socks', qs: ['skater.lacing', 'skater.tension', 'skater.insole', 'skater.sock'] },
@@ -33,19 +40,20 @@ export function SetupPanel({ session, side, model, proposed, dispatch }: Props) 
   return (
     <div className="setup">
       {sections.map((sec) => {
-        const done = sec.qs.filter(answered).length
+        const qs = sec.qs.filter((q) => resolveQuestion(q, session.skater))
+        const done = qs.filter(answered).length
         return (
           <details key={sec.id} className="section" open={sec.open}>
             <summary>
               <span className="section-title">{sec.title}</span>
-              <span className={`count${done === sec.qs.length ? ' is-done' : ''}`}>
-                {done}/{sec.qs.length}
+              <span className={`count${done === qs.length ? ' is-done' : ''}`}>
+                {done}/{qs.length}
               </span>
             </summary>
             <div className="section-body">
               {sec.id === 'skate' && <SizeCard model={model} session={session} side={side} />}
-              {sec.qs.map((q) => {
-                const def = QUESTION_BY_ID[q]
+              {qs.map((q) => {
+                const def = resolveQuestion(q, session.skater)
                 if (!def) return null
                 return (
                   <QuestionControl
@@ -75,8 +83,13 @@ export function SetupPanel({ session, side, model, proposed, dispatch }: Props) 
 }
 
 function SizeCard({ model, session, side }: { model: SkateModel; session: SessionState; side: Side }) {
-  const row = sizeRow(session.skater.bootSize)
+  const boot = bootOf(session.skater)
   const a = session.feet[side].answers
+  if (boot.sizing === 'eu') return <EuSizeCard model={model} session={session} side={side} />
+  if (boot.sizing === 'bont-legacy') {
+    return <p className="note">{boot.short}: {boot.widths.toLowerCase()}. It uses Bont’s older size chart, so check your size on Bont’s sizing page.</p>
+  }
+  const row = sizeRow(session.skater.bootSize)
   if (!row) {
     return (
       <p className="note">
@@ -97,7 +110,9 @@ function SizeCard({ model, session, side }: { model: SkateModel; session: Sessio
         </div>
         <div>
           <dt>Mount</dt>
-          <dd>{ECLIPSE.mountFor(row.size)} mm</dd>
+          <dd>
+            {boot.mount.spacing(row.size)} mm · {boot.mount.label.toLowerCase()}
+          </dd>
         </div>
         {a.lengthMm !== undefined && (
           <div>
@@ -119,6 +134,40 @@ function SizeCard({ model, session, side }: { model: SkateModel; session: Sessio
       {suggestedSize !== undefined && suggestedSize !== row.size && (
         <p className="note note-warn">Your measured length falls in size {suggestedSize}.</p>
       )}
+    </div>
+  )
+}
+
+function EuSizeCard({ model, session, side }: { model: SkateModel; session: SessionState; side: Side }) {
+  const size = session.skater.bootSize
+  const a = session.feet[side].answers
+  if (size === undefined) {
+    return <p className="note">Urban skates are sold in EU shoe sizes. Pick yours to compare it with your foot length.</p>
+  }
+  const { verdict, notes } = model.sizing
+  return (
+    <div className="size-card">
+      <dl>
+        <div>
+          <dt>EU {size} fits</dt>
+          <dd>about a {euToFootMm(size)} mm foot</dd>
+        </div>
+        {a.lengthMm !== undefined && (
+          <div>
+            <dt>{sideName(side)} foot</dt>
+            <dd>
+              {a.lengthMm} mm
+              {verdict.length && <span className={`pill pill-${verdict.length === 'snug' ? 'ok' : 'warn'}`}>{lengthWord(verdict.length)}</span>}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {notes.map((n) => (
+        <p key={n} className="note">
+          {n}
+        </p>
+      ))}
+      <p className="note">Brands size differently, so treat this as a rough check.</p>
     </div>
   )
 }

@@ -9,6 +9,7 @@ import type {
   ZoneId,
 } from '../domain/types'
 import type { SizingResult } from '../domain/sizing'
+import type { BootProfile } from '../domain/equipment'
 
 export type HypId = string
 export type QuestionId =
@@ -40,6 +41,8 @@ export const STAGE_LABEL: Record<Stage, string> = {
 export interface Ctx {
   side: Side
   skater: SkaterAnswers
+  /** The skates being fitted. */
+  boot: BootProfile
   foot: FootState
   answers: FootAnswers
   other: FootState

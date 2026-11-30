@@ -8,6 +8,7 @@ import type {
   SkaterAnswers,
 } from '../domain/types'
 import type { Action as FixAction } from '../engine/types'
+import { normalizeSkater } from '../domain/equipment'
 import { EXAMPLE_SESSION, blankSession } from './examples'
 
 const STORAGE_KEY = 'skate-hotspot/session/v1'
@@ -27,7 +28,8 @@ function reducer(state: SessionState, action: Action): SessionState {
   const own = { ...state, isExample: false }
   switch (action.type) {
     case 'skater':
-      return { ...own, skater: { ...state.skater, ...action.patch } }
+      // Switching skates can invalidate the wheel setup or size, so normalise on every change.
+      return { ...own, skater: normalizeSkater(switching(state.skater, action.patch)) }
     case 'foot':
       return withFoot(own, action.side, (f) => ({ ...f, answers: { ...f.answers, ...action.patch } }))
     case 'frame':
@@ -47,6 +49,17 @@ function reducer(state: SessionState, action: Action): SessionState {
     case 'log/clear':
       return { ...own, log: [] }
   }
+}
+
+/** Changing between speed and urban skates clears the size (the sizing systems differ). */
+function switching(prev: SkaterAnswers, patch: Partial<SkaterAnswers>): SkaterAnswers {
+  const next = { ...prev, ...patch }
+  if (patch.kind && patch.kind !== (prev.kind ?? 'speed')) {
+    next.bootSize = undefined
+    next.wheels = undefined
+    next.boot = patch.kind === 'urban' ? 'urban' : undefined
+  }
+  return next
 }
 
 /** Records a change the skater made: updates their answers and frame, and logs it. */
@@ -94,7 +107,7 @@ function load(): SessionState {
     if (!raw) return EXAMPLE_SESSION
     const parsed = JSON.parse(raw) as SessionState
     if (parsed?.version !== 1 || !parsed.feet?.L || !parsed.feet?.R) return EXAMPLE_SESSION
-    return parsed
+    return { ...parsed, skater: normalizeSkater(parsed.skater ?? {}) }
   } catch {
     return EXAMPLE_SESSION
   }

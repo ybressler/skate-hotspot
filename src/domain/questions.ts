@@ -1,5 +1,7 @@
 import type { QuestionId } from '../engine/types'
 import { SIZE_OPTIONS } from './bont'
+import { BOOTS, EU_SIZES, SPEED_BOOTS, WHEELS, bootOf } from './equipment'
+import type { SkaterAnswers } from './types'
 
 export interface Option<V extends string | number = string> {
   value: V
@@ -47,6 +49,32 @@ export type Question = ChoiceQuestion | NumberQuestion | MultiQuestion | SelectQ
 
 export const QUESTIONS: Question[] = [
   /* ---------------- skater & skate ---------------- */
+  {
+    kind: 'choice',
+    id: 'skater.kind',
+    label: 'Skates',
+    options: [
+      { value: 'speed', label: 'Speed skates (Bont)' },
+      { value: 'urban', label: 'Urban skates' },
+    ],
+  },
+  {
+    kind: 'choice',
+    id: 'skater.urbanMount',
+    label: 'Frame mount',
+    help: 'Look under the boot: two bolts 167 mm apart (UFS), two bolts 165 mm apart, or three (Powerslide Trinity).',
+    options: [
+      { value: 'ufs', label: 'UFS, two bolts' },
+      { value: 'two-point', label: '165 mm, two bolts' },
+      { value: 'trinity', label: 'Trinity, three bolts' },
+    ],
+  },
+  {
+    kind: 'choice',
+    id: 'skater.boot',
+    label: 'Boot',
+    options: SPEED_BOOTS.map((id) => ({ value: id, label: BOOTS[id].short, hint: BOOTS[id].blurb })),
+  },
   {
     kind: 'choice',
     id: 'skater.level',
@@ -130,13 +158,7 @@ export const QUESTIONS: Question[] = [
     kind: 'choice',
     id: 'skater.wheels',
     label: 'Wheels',
-    options: [
-      { value: '4x90', label: '4×90' },
-      { value: '4x100', label: '4×100' },
-      { value: '4x110', label: '4×110' },
-      { value: '3x110', label: '3×110' },
-      { value: '3x125', label: '3×125' },
-    ],
+    options: Object.entries(WHEELS).map(([value, w]) => ({ value, label: w.label })),
   },
   {
     kind: 'choice',
@@ -332,3 +354,38 @@ export const QUESTION_BY_ID = Object.fromEntries(QUESTIONS.map((q) => [q.id, q])
   QuestionId,
   Question | undefined
 >
+
+/**
+ * The question as it applies to these skates: size options switch between Bont mm and EU,
+ * wheel options narrow to what the skates take, and questions that don't apply return undefined.
+ */
+export function resolveQuestion(id: QuestionId, skater: SkaterAnswers): Question | undefined {
+  const q = QUESTION_BY_ID[id]
+  if (!q) return undefined
+  const boot = bootOf(skater)
+  switch (id) {
+    case 'skater.boot':
+      return boot.kind === 'speed' ? q : undefined
+    case 'skater.urbanMount':
+      return boot.kind === 'urban' ? q : undefined
+    case 'skater.bootSize':
+      if (boot.sizing === 'eu')
+        return { ...(q as SelectQuestion), label: 'Shoe size (EU)', help: 'The EU size on the skate.', options: EU_SIZES.map((n) => ({ value: n, label: String(n) })) }
+      if (boot.sizing === 'bont-legacy')
+        return {
+          ...(q as SelectQuestion),
+          help: 'The Semi Race III uses Bont’s older size chart, which isn’t built in here, so the app can’t check length or width against it.',
+          options: Array.from({ length: 27 }, (_, i) => 1 + i * 0.5).map((n) => ({ value: n, label: String(n) })),
+        }
+      return q
+    case 'skater.heatMolded':
+      if (boot.mold.method === 'none') return undefined
+      return boot.mold.method === 'liner' ? { ...q, label: 'Liners heat-molded?' } : q
+    case 'skater.wheels':
+      return { ...(q as ChoiceQuestion), options: (q as ChoiceQuestion).options.filter((o) => boot.wheels.includes(o.value as never)) }
+    case 'skater.frameSet':
+      return boot.mount.lateral ? q : undefined
+    default:
+      return q
+  }
+}

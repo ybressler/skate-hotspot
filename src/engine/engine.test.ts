@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyseSizing } from '../domain/sizing'
+import { BOOTS, normalizeSkater } from '../domain/equipment'
 import type { FootAnswers, PainMark, SessionState, SkaterAnswers } from '../domain/types'
 import { EXAMPLE_SESSION, blankSession } from '../state/examples'
 import { applyFix } from '../state/store'
@@ -215,5 +216,70 @@ describe('Bont Eclipse sizing', () => {
     const r = analyseSizing({ bootSize: 280 }, { lengthMm: 268 })
     expect(r.verdict.length).toBe('long')
     expect(r.suggestedSize).toBe(270)
+  })
+})
+
+describe('skate types', () => {
+  it('normalises old sessions to the Eclipse and a wheel setup it takes', () => {
+    expect(normalizeSkater({ wheels: '4x100' as never })).toMatchObject({ kind: 'speed', boot: 'bont-eclipse', wheels: '4x110' })
+    expect(normalizeSkater({ kind: 'urban', wheels: '3x125' })).toMatchObject({ boot: 'urban', wheels: '4x80' })
+  })
+
+  it('sizes urban skates in EU sizes, by length only', () => {
+    const r = analyseSizing({ kind: 'urban', bootSize: 42 }, { lengthMm: 275, widthMm: 104 })
+    expect(r.verdict.length).toBe('short')
+    expect(r.verdict.width).toBeUndefined()
+  })
+
+  it('never tells a Slipstream owner to use the oven', () => {
+    const s = session({
+      skater: { kind: 'speed', boot: 'bont-slipstream', heatMolded: 'never' },
+      marks: [
+        { zone: 'met1', sensation: 'pressure', severity: 2, moments: ['standing'], onset: 'immediate' },
+        { zone: 'met5', sensation: 'pressure', severity: 2, moments: ['standing'], onset: 'immediate' },
+      ],
+    })
+    const mold = diagnose(s, 'R').plan.find((p) => p.action.id.startsWith('heat-mold'))!
+    expect(mold.action.steps.join(' ')).toMatch(/Do not use an oven/)
+  })
+
+  it('urban frames that cannot shift sideways get a cant shim instead of a frame move', () => {
+    const s = session({
+      skater: { kind: 'urban' },
+      answers: { ankleRoll: 'in', balanceTip: 'in' },
+      marks: [{ zone: 'cuff-outer', sensation: 'pressure', severity: 2, moments: ['straights'], onset: 'minutes' }],
+    })
+    const ids = diagnose(s, 'R').plan.map((p) => p.action.id)
+    expect(ids).toContain('cant-medial')
+    expect(ids).not.toContain('frame-medial')
+    expect(ids).not.toContain('set-baseline')
+  })
+})
+
+describe('boot profiles', () => {
+  it('cite only known sources', () => {
+    for (const b of Object.values(BOOTS)) for (const k of b.sources) expect(SOURCES[k], `${b.id} → ${k}`).toBeDefined()
+  })
+
+  it('a packed-out liner is suspected for urban skates with heel lift', () => {
+    const s = session({
+      skater: { kind: 'urban', sessions: 'many' },
+      answers: { heelLift: 'clear' },
+      marks: [{ zone: 'heel-sides', sensation: 'rubbing', severity: 2, moments: ['pushoff'], onset: 'minutes' }],
+    })
+    expect(diagnose(s, 'R').reported[0].hyp.id).toBe('liner-packed')
+  })
+
+  it('the Semi Race III, which isn’t moldable, gets padding instead of molding', () => {
+    const s = session({
+      skater: { kind: 'speed', boot: 'bont-semi-race-3' },
+      marks: [
+        { zone: 'met1', sensation: 'pressure', severity: 2, moments: ['standing'], onset: 'immediate' },
+        { zone: 'met5', sensation: 'pressure', severity: 2, moments: ['standing'], onset: 'immediate' },
+      ],
+    })
+    const ids = diagnose(s, 'R').plan.map((p) => p.action.id)
+    expect(ids.some((id) => id.startsWith('heat-mold'))).toBe(false)
+    expect(ids).toContain('no-mold-padding')
   })
 })

@@ -6,7 +6,7 @@ export interface MarkerProps {
   ns: string
   view: ViewId
   /** Maps a zone's placement for this view into screen (drawing) coordinates. */
-  place: (raw: readonly [number, number]) => Pt
+  place: (raw: readonly [number, number], zone?: ZoneId) => Pt
   marks: PainMark[]
   marking: boolean
   selected?: ZoneId
@@ -24,7 +24,7 @@ export function Markers({ ns, view, place, marks, marking, selected, onZone, sca
   return (
     <g className="dw-markers">
       {zones.map((z) => {
-        const [x, y] = place(z.at[view]!)
+        const [x, y] = place(z.at[view]!, z.id)
         const zm = markByZone.get(z.id) ?? []
         return (
           <ZoneTarget

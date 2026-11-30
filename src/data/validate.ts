@@ -1,4 +1,5 @@
-import { SIZE_OPTIONS, type WheelSetup } from '../domain/bont'
+import { SIZE_OPTIONS } from '../domain/bont'
+import { BOOTS, EU_SIZES, type BootId, type WheelSetup } from '../domain/equipment'
 import type {
   Bump,
   LaceTension,
@@ -51,7 +52,8 @@ const TENSIONS = every<LaceTension>()(['even', 'tight-forefoot', 'tight-ankle', 
 const TRIS = every<Tri>()(['yes', 'no', 'unsure'])
 const CONFIDENCES = every<Confidence>()(['strong', 'likely', 'possible', 'weak'])
 const SIDES = every<Side>()(['L', 'R'])
-const WHEELS = every<WheelSetup>()(['4x90', '4x100', '4x110', '3x110', '3x125'])
+const WHEELS = every<WheelSetup>()(['4x110', '3x125', '4x80'])
+const MODELS = Object.keys(BOOTS) as BootId[]
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 const ID = /^[a-z0-9-]{1,60}$/
@@ -76,7 +78,11 @@ export function validateSubmission(x: unknown): Validation {
   const createdMonth = v.str(o.createdMonth, 'createdMonth', { pattern: MONTH })
 
   const boot = v.obj(o.boot, 'boot') ?? {}
-  if (boot.model !== 'Bont Eclipse') errors.push('boot.model must be "Bont Eclipse".')
+  const kind = v.optOneOf(boot.kind, 'boot.kind', ['speed', 'urban'] as const)
+  const model = v.optOneOf(boot.model, 'boot.model', MODELS)
+  if (!kind) errors.push('boot.kind is required.')
+  if (!model) errors.push('boot.model is required.')
+  if (kind && model && BOOTS[model].kind !== kind) errors.push('boot.model does not match boot.kind.')
   const skater = v.obj(o.skater, 'skater') ?? {}
   const technique = v.obj(skater.technique, 'skater.technique') ?? {}
   const feet = v.obj(o.feet, 'feet') ?? {}
@@ -93,8 +99,14 @@ export function validateSubmission(x: unknown): Validation {
     knowledgeVersion: knowledgeVersion ?? '',
     createdMonth: createdMonth ?? '',
     boot: {
-      model: 'Bont Eclipse',
-      size: v.optOneOf(boot.size, 'boot.size', SIZE_OPTIONS),
+      kind: kind ?? 'speed',
+      model: model ?? 'bont-eclipse',
+      urbanMount: v.optOneOf(boot.urbanMount, 'boot.urbanMount', ['ufs', 'two-point', 'trinity'] as const),
+      size: v.optOneOf(
+        boot.size,
+        'boot.size',
+        kind === 'urban' ? EU_SIZES : model === 'bont-semi-race-3' ? Array.from({ length: 27 }, (_, i) => 1 + i * 0.5) : SIZE_OPTIONS,
+      ),
       wheels: v.optOneOf(boot.wheels, 'boot.wheels', WHEELS),
       heatMolded: v.optOneOf(boot.heatMolded, 'boot.heatMolded', ['never', 'once', 'multiple'] as const),
       sessions: v.optOneOf(boot.sessions, 'boot.sessions', ['few', 'some', 'many'] as const),

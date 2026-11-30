@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { EXAMPLE_SESSION } from '../state/examples'
-import { BODY, SCENARIOS, apply, pose, sample, type ScenarioId } from './kinematics'
+import { BODY, DEFAULT_GEO, SCENARIOS, apply, geoFor, pose, sample, type ScenarioId } from './kinematics'
 import { cycleDose, matchForms } from './load'
 
 const IDS = Object.keys(SCENARIOS) as ScenarioId[]
-const WHEELS = [-0.155, -0.052, 0.052, 0.155]
+const dist = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k]))
 
 describe('stroke kinematics', () => {
   it('interpolates keyframes periodically without overshoot', () => {
@@ -21,13 +21,15 @@ describe('stroke kinematics', () => {
     expect(sample(keys, 1)).toBeCloseTo(0)
   })
 
-  it('keeps grounded skates on the ground and legs connected in every scenario', () => {
+  it('keeps grounded skates on the ground and legs connected in every scenario and wheel setup', () => {
+    const geos = [DEFAULT_GEO, geoFor('3x125', 'speed'), geoFor('4x80', 'urban')]
+    for (const geo of geos)
     for (const id of IDS) {
-      for (let i = 0; i < 48; i++) {
-        const p = pose(id, i / 48)
+      for (let i = 0; i < 24; i++) {
+        const p = pose(id, i / 24, { geo })
         for (const leg of [p.legs.L, p.legs.R]) {
           const sk = leg.skate
-          const lowest = Math.min(...WHEELS.map((x) => sk.contact[1] + apply(sk.rot, [x, 0, 0])[1]))
+          const lowest = Math.min(...geo.wheelX.map((x) => sk.contact[1] + apply(sk.rot, [x, 0, 0])[1]))
           if (sk.onGround) expect(lowest, `${id} ${leg.side} @${i}`).toBeCloseTo(0, 3)
           else expect(lowest).toBeGreaterThanOrEqual(-1e-3)
           // Thigh and shank keep their lengths, so the shin meets the boot.
@@ -49,6 +51,25 @@ describe('stroke kinematics', () => {
     expect(pushEnd.phase).toBe('Push')
     expect(pushEnd.kneeAngle).toBeGreaterThan(135)
     expect(pushEnd.edge).toBeGreaterThan(30)
+  })
+
+  it('a leg fault can be shown on one skate only', () => {
+    for (const t of [0.1, 0.3, 0.6, 0.9]) {
+      const one = pose('ankle-in', t, { side: 'R' })
+      const good = pose('good', t)
+      expect(one.legs.L.edge).toBeCloseTo(good.legs.L.edge, 6)
+      expect(one.legs.R.edge).not.toBeCloseTo(good.legs.R.edge, 1)
+    }
+  })
+
+  it('blending the arms keeps their segment lengths', () => {
+    for (const arms of [0, 0.3, 0.5, 0.8, 1]) {
+      const p = pose('good', 0.3, { arms })
+      for (const i of [0, 1] as const) {
+        expect(dist(p.elbows[i], p.shoulders[i])).toBeCloseTo(BODY.upperArm, 3)
+        expect(dist(p.hands[i], p.elbows[i])).toBeCloseTo(BODY.forearm, 3)
+      }
+    }
   })
 
   it('the collapsing ankle shows as the boot rolling in under an upright shin', () => {
@@ -79,10 +100,18 @@ describe('load model', () => {
     expect(c.R.met1).toBeGreaterThan(c.L.met1)
   })
 
-  it('ranks the form that best explains the example marks first', () => {
+  it('ranks the form that best explains the example marks first, on the right skate', () => {
     const marks = { L: EXAMPLE_SESSION.feet.L.marks, R: EXAMPLE_SESSION.feet.R.marks }
     const ranked = matchForms(marks, IDS)
     expect(ranked[0].id).toBe('ankle-in')
+    expect(ranked[0].side).toBe('R')
     expect(ranked[0].spots[0]).toMatchObject({ side: 'R', zone: 'cuff-outer' })
+  })
+
+  it('pain on one foot is explained by a fault on that foot only', () => {
+    const mark = { id: 'm', zone: 'med-malleolus' as const, sensation: 'pressure' as const, severity: 2 as const, moments: ['straights' as const], onset: 'minutes' as const }
+    const ranked = matchForms({ L: [], R: [mark] }, IDS)
+    const ankleIn = ranked.find((m) => m.id === 'ankle-in')!
+    expect(ankleIn.side).toBe('R')
   })
 })

@@ -25,3 +25,17 @@ dist-ssr
 dist-single
 test-results
 playwright-report
+
+# Secrets and local config: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+.claude/settings.local.json
+
+# Contributed data: lives in the app's database, never in git
+skate-hotspot-contributions*.json
+exports/
+data-exports/

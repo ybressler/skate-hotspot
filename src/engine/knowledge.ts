@@ -53,7 +53,8 @@ function frameStep(c: Ctx, score: number, dir: 'in' | 'out'): { front: number; r
 }
 
 function baselineFirst(c: Ctx): Action[] {
-  return c.skater.frameSet === 'factory' || c.skater.frameSet === undefined ? [setBaseline()] : []
+  if (!c.boot.mount.lateral) return []
+  return c.skater.frameSet === 'factory' || c.skater.frameSet === undefined ? [setBaseline(c.boot)] : []
 }
 
 /* ------------------------------------------------------------------ */
@@ -92,19 +93,25 @@ export const HYPOTHESES: Hypothesis[] = [
     ],
     actions: (c) => {
       const out: Action[] = [checkLength()]
-      out.push(heatMold({ purpose: 'with a toe cap to gain a little length', padsOn: 'Tape a 3 mm pad over the tips of your toes, under the sock, so the toe cap forms slightly longer.' }))
+      out.push(heatMold(c.boot, { purpose: 'with a toe cap to gain a little length', padsOn: 'Tape a 3 mm pad over the tips of your toes, under the sock, so the toe cap forms slightly longer.' }))
       const row = sizeRow(c.skater.bootSize)
-      if (row && (c.sizing.lengthDeltaMm ?? 0) >= 3) {
-        const next = c.sizing.suggestedSize ?? row.size + 5
+      const eu = c.boot.sizing === 'eu'
+      if ((row || eu) && c.skater.bootSize !== undefined && (c.sizing.lengthDeltaMm ?? 0) >= 3) {
+        const next = c.sizing.suggestedSize ?? (eu ? c.skater.bootSize + 0.5 : (row?.size ?? 0) + 5)
         out.push({
           id: 'resize',
           stage: 0,
-          title: `Consider size ${next}`,
-          steps: [
-            `Bont sizes go up in 5 mm steps and the size number is the longest foot it fits. Your measured ${c.answers.lengthMm} mm foot falls in size ${next}.`,
-            'Re-measure both feet first: standing, heel against a wall, in your skating socks, pen held upright.',
-            'Do not assume your old Jet size carries over. Bont says the Eclipse uses a new last and sizing.',
-          ],
+          title: eu ? `Consider EU ${next}` : `Consider size ${next}`,
+          steps: eu
+            ? [
+                `Your measured ${c.answers.lengthMm} mm foot is closer to EU ${next}. Urban skates also vary by brand, so check that brand's own chart.`,
+                'Re-measure both feet first: standing, heel against a wall, in your skating socks, pen held upright.',
+              ]
+            : [
+                `Bont sizes go up in 5 mm steps and the size number is the longest foot it fits. Your measured ${c.answers.lengthMm} mm foot falls in size ${next}.`,
+                'Re-measure both feet first: standing, heel against a wall, in your skating socks, pen held upright.',
+                'Do not assume an older Bont size (such as a Jet) carries over: Bont moved to a new mm-based sizing in 2026.',
+              ],
           reversible: 'yes',
           effort: 'shop visit',
           caution: 'Bont does not accept returns on heat-molded or worn boots for fit.',
@@ -149,14 +156,14 @@ export const HYPOTHESES: Hypothesis[] = [
       { ask: 'skater.sessions', weight: 1, test: (c) => c.skater.sessions === 'many', because: 'Padding packs down with use, so older boots get roomier.' },
     ],
     actions: (c) => {
-      const out: Action[] = [fillVolume, heelLockLacing, heatMold({ purpose: 'snugly to take up volume', padsOn: 'Lace and buckle firmly as soon as your feet are in. A loosely laced boot molds bigger, and Inline Warehouse notes boots can feel up to a size bigger after molding.' })]
+      const out: Action[] = [fillVolume, heelLockLacing, heatMold(c.boot, { purpose: 'snugly to take up volume', padsOn: 'Lace and buckle firmly as soon as your feet are in. A loosely laced boot molds bigger, and Inline Warehouse notes boots can feel up to a size bigger after molding.' })]
       if (c.sizing.verdict.length === 'long' && c.sizing.suggestedSize) {
         out.unshift({
           id: 'resize',
           stage: 0,
           title: `Consider size ${c.sizing.suggestedSize}`,
           steps: [
-            `Your measured ${c.answers.lengthMm} mm foot falls in Bont size ${c.sizing.suggestedSize}, below your size ${c.skater.bootSize}.`,
+            `Your measured ${c.answers.lengthMm} mm foot falls in size ${c.boot.sizing === 'eu' ? 'EU ' : ''}${c.sizing.suggestedSize}, below your size ${c.skater.bootSize}.`,
             'Re-measure both feet standing, heel against a wall, in your skating socks.',
           ],
           reversible: 'yes',
@@ -172,7 +179,7 @@ export const HYPOTHESES: Hypothesis[] = [
     id: 'width-narrow',
     category: 'sizing',
     title: 'The shell is narrow across your forefoot',
-    why: 'The Eclipse comes in one width. If your forefoot is wider than the shell, both the big-toe joint and little-toe joint press on the walls, and squeezing the metatarsals together pinches the nerves between them.',
+    why: 'If your forefoot is wider than the shell, both the big-toe joint and the little-toe joint press on the walls, and squeezing the metatarsals together pinches the nerves between them.',
     priority: 14,
     gate: (c) => c.has('met1', 'met5', 'ball') || c.sizing.verdict.width === 'wide',
     rules: [
@@ -181,7 +188,8 @@ export const HYPOTHESES: Hypothesis[] = [
         ask: ['skater.bootSize', 'foot.widthMm'],
         weight: 3,
         test: (c) => (c.sizing.widthDeltaMm ?? 0) > 0,
-        because: (c) => `Your forefoot is ${c.sizing.widthDeltaMm} mm wider than size ${c.skater.bootSize} is charted for (${sizeRow(c.skater.bootSize)?.widthMax} mm max).`,
+        because: (c) =>
+          `Your forefoot is ${c.sizing.widthDeltaMm} mm wider than size ${c.skater.bootSize} is charted for (${sizeRow(c.skater.bootSize)?.widthMax} mm max). ${c.boot.short}: ${c.boot.widths.toLowerCase()}.`,
       },
       {
         ask: ['skater.bootSize', 'foot.widthMm'],
@@ -198,9 +206,9 @@ export const HYPOTHESES: Hypothesis[] = [
     actions: (c) => {
       const out: Action[] = [
         zoneLacing,
-        heatMold({ purpose: 'with pads on the forefoot', padsOn: 'Tape a 3 mm pad over the big-toe joint and another over the little-toe joint, under the sock, so the forefoot forms wider.' }),
-        stretchSpot('met5'),
-        stretchSpot('met1'),
+        heatMold(c.boot, { purpose: 'with pads on the forefoot', padsOn: 'Tape a 3 mm pad over the big-toe joint and another over the little-toe joint, under the sock, so the forefoot forms wider.' }),
+        stretchSpot(c.boot, 'met5'),
+        stretchSpot(c.boot, 'met1'),
       ]
       if ((c.sizing.widthDeltaMm ?? 0) >= 5) {
         out.unshift({
@@ -208,7 +216,7 @@ export const HYPOTHESES: Hypothesis[] = [
           stage: 0,
           title: 'Check whether this shell can ever be wide enough',
           steps: [
-            `Your forefoot is ${c.sizing.widthDeltaMm} mm beyond the widest foot Bont charts for size ${c.skater.bootSize}, and the Eclipse has no wide version.`,
+            `Your forefoot is ${c.sizing.widthDeltaMm} mm beyond the widest foot Bont charts for size ${c.skater.bootSize} (${c.boot.short}: ${c.boot.widths.toLowerCase()}).`,
             'Molding plus spot-stretching typically recovers only a few millimetres per side.',
             'If the forefoot still hurts after molding with pads, a boot offered in a wide fit or a custom boot is the long-term fix.',
           ],
@@ -234,7 +242,7 @@ export const HYPOTHESES: Hypothesis[] = [
       { weight: 1, test: (c) => feels(c.at('toe-tops'), 'rubbing'), because: 'Rubbing on top of the toes is contact with the cap.' },
       { ask: 'foot.toeRoom', weight: 1, test: (c) => c.answers.toeRoom === 'curled', because: 'Toes curled by length pressure push their knuckles up.' },
     ],
-    actions: () => [
+    actions: (c) => [
       {
         id: 'thin-footbed-toes',
         stage: 1,
@@ -246,7 +254,7 @@ export const HYPOTHESES: Hypothesis[] = [
         reversible: 'yes',
         effort: 'minutes',
       },
-      stretchSpot('toe-tops', 'upward'),
+      stretchSpot(c.boot, 'toe-tops', 'upward'),
     ],
     sources: ['PS-FIT', 'SNOWBRAINS', 'BONT-MAN'],
   },
@@ -267,7 +275,7 @@ export const HYPOTHESES: Hypothesis[] = [
       { weight: -1, test: (c) => only(c.at('met1'), 'pushoff'), because: 'Some big-toe-side pressure at push-off is normal: an effective inline push loads the heel and inner forefoot.' },
       { weight: -1, test: (c) => c.side === 'R' && only(c.at('met1'), 'corners'), because: 'Only in corners on the right skate, which loads this wall.' },
     ],
-    actions: () => [donut('met1'), zoneLacing, stretchSpot('met1')],
+    actions: (c) => [donut('met1'), zoneLacing, stretchSpot(c.boot, 'met1')],
     sources: ['BONT-MAN', 'BONT-RJ', 'SP-FIT', 'ISBS', 'WILDSNOW'],
   },
   {
@@ -284,7 +292,7 @@ export const HYPOTHESES: Hypothesis[] = [
       { ask: 'foot.stretched', weight: -1, test: (c) => stretched(c, 'met5'), because: 'This spot has already been stretched once.' },
       { weight: -1, test: (c) => c.side === 'L' && only(c.at('met5'), 'corners'), because: 'Only in corners on the left skate, which loads this wall.' },
     ],
-    actions: () => [donut('met5'), stretchSpot('met5')],
+    actions: (c) => [donut('met5'), stretchSpot(c.boot, 'met5')],
     sources: ['BONT-MAN', 'BONT-RJ', 'SP-FIT'],
   },
   {
@@ -300,7 +308,7 @@ export const HYPOTHESES: Hypothesis[] = [
       { ask: 'foot.stretched', weight: -1, test: (c) => stretched(c, 'met5-base'), because: 'This spot has already been stretched once.' },
       { weight: -1, test: (c) => skatingOnly(c.at('met5-base')) && c.answers.ankleRoll === 'out', because: 'It only hurts skating and the ankle rolls out, which suggests load rather than shape.' },
     ],
-    actions: () => [donut('met5-base'), stretchSpot('met5-base')],
+    actions: (c) => [donut('met5-base'), stretchSpot(c.boot, 'met5-base')],
     sources: ['WILDSNOW', 'BONT-MAN', 'RLE'],
   },
   {
@@ -316,7 +324,7 @@ export const HYPOTHESES: Hypothesis[] = [
       { ask: 'foot.stretched', weight: -1, test: (c) => stretched(c, 'navicular'), because: 'This spot has already been stretched once.' },
       { ask: 'foot.arch', weight: -1, test: (c) => c.answers.arch === 'low', because: 'A low arch drops the navicular into the wall, so support may fix it without stretching.' },
     ],
-    actions: () => [stretchSpot('navicular'), donut('navicular')],
+    actions: (c) => [stretchSpot(c.boot, 'navicular'), donut('navicular')],
     sources: ['PS-FIT', 'GS-AN', 'AKH-AN'],
   },
   {
@@ -330,7 +338,12 @@ export const HYPOTHESES: Hypothesis[] = [
     rules: [
       { ask: 'foot.arch', weight: 3, test: (c) => c.answers.arch === 'low', because: 'You have low or flat arches.' },
       { ask: 'foot.arch', weight: -2, test: (c) => c.answers.arch === 'high', because: 'You have high arches, which rarely collapse.' },
-      { ask: 'skater.insole', weight: 2, test: (c) => c.skater.insole === 'stock', because: 'You skate on the stock insole, a flat 3 mm EVA sheet with no arch support.' },
+      {
+        ask: 'skater.insole',
+        weight: 2,
+        test: (c) => c.skater.insole === 'stock',
+        because: (c) => `You skate on the stock insole${c.boot.stockInsole ? `, ${c.boot.stockInsole}` : ''}, with little arch support.`,
+      },
       { ask: 'skater.insole', weight: -2, test: (c) => c.skater.insole === 'support' || c.skater.insole === 'custom', because: 'You already use an arch-supporting footbed.' },
       { weight: 1, test: (c) => c.has('navicular', 'med-malleolus'), because: 'Pain on the inner midfoot or inner ankle bone fits a foot rolling in inside the shell.' },
       { ask: 'foot.ankleRoll', weight: 1, test: (c) => c.answers.ankleRoll === 'in', because: 'Your ankle collapses inward when gliding.' },
@@ -344,17 +357,17 @@ export const HYPOTHESES: Hypothesis[] = [
     id: 'malleolus-med',
     category: 'shell',
     title: 'Your inner ankle bone meets the shell',
-    why: 'The ankle bones must sit inside the cuff’s ankle pockets. If the bone is higher or lower than the pocket, or sticks out, it presses on the cuff. The Eclipse’s cuff is cut narrow and wraps close to the ankle.',
+    why: 'The ankle bones must sit inside the cuff’s ankle pockets. If the bone is higher or lower than the pocket, or sticks out, it presses on the cuff.',
     priority: 34,
     gate: (c) => c.has('med-malleolus'),
     rules: [
-      { weight: 1, test: () => true, because: 'Bont describes the Eclipse cuff as narrow and sculpted for a close ankle wrap.' },
+      { weight: 1, test: (c) => !!c.boot.narrowCuff, because: (c) => `Bont describes the ${c.boot.short} cuff as narrow and sculpted for a close ankle wrap.` },
       { ask: 'foot.bumps', weight: 2, test: (c) => bump(c, 'prominent-ankles'), because: 'You have prominent ankle bones.' },
       { weight: 2, test: (c) => isStatic(c.at('med-malleolus')), because: 'It hurts standing still.' },
       { weight: 2, test: (c) => c.at('med-malleolus').some((m) => m.where === 'below' || m.where === 'above'), because: (c) => `It hurts ${c.at('med-malleolus').find((m) => m.where && m.where !== 'on')?.where} the bone, so the bone sits off the pocket height.` },
       { ask: 'foot.stretched', weight: -1, test: (c) => stretched(c, 'med-malleolus'), because: 'The pocket has already been stretched once.' },
     ],
-    actions: (c) => [ankleHeight(c, 'med-malleolus'), donut('med-malleolus'), stretchSpot('med-malleolus')],
+    actions: (c) => [ankleHeight(c, 'med-malleolus'), donut('med-malleolus'), stretchSpot(c.boot, 'med-malleolus')],
     sources: ['PS-FIT', 'BEGG-ANKLE', 'RLE', 'EZEE', 'BONT-ECL'],
   },
   {
@@ -365,14 +378,14 @@ export const HYPOTHESES: Hypothesis[] = [
     priority: 35,
     gate: (c) => c.has('lat-malleolus'),
     rules: [
-      { weight: 1, test: () => true, because: 'Bont describes the Eclipse cuff as narrow and sculpted for a close ankle wrap.' },
+      { weight: 1, test: (c) => !!c.boot.narrowCuff, because: (c) => `Bont describes the ${c.boot.short} cuff as narrow and sculpted for a close ankle wrap.` },
       { ask: 'foot.bumps', weight: 2, test: (c) => bump(c, 'prominent-ankles'), because: 'You have prominent ankle bones.' },
       { weight: 2, test: (c) => isStatic(c.at('lat-malleolus')), because: 'It hurts standing still.' },
       { weight: 2, test: (c) => c.at('lat-malleolus').some((m) => m.where === 'below' || m.where === 'above'), because: (c) => `It hurts ${c.at('lat-malleolus').find((m) => m.where && m.where !== 'on')?.where} the bone, so the bone sits off the pocket height.` },
       { ask: 'foot.stretched', weight: -1, test: (c) => stretched(c, 'lat-malleolus'), because: 'The pocket has already been stretched once.' },
       { weight: -1, test: (c) => skatingOnly(c.at('lat-malleolus')) && c.answers.balanceTip === 'in', because: 'It only hurts skating and the skate tips in, which points to alignment.' },
     ],
-    actions: (c) => [ankleHeight(c, 'lat-malleolus'), donut('lat-malleolus'), stretchSpot('lat-malleolus')],
+    actions: (c) => [ankleHeight(c, 'lat-malleolus'), donut('lat-malleolus'), stretchSpot(c.boot, 'lat-malleolus')],
     sources: ['PS-FIT', 'BEGG-ANKLE', 'RLE', 'BONT-ECL'],
   },
   {
@@ -388,7 +401,7 @@ export const HYPOTHESES: Hypothesis[] = [
       { ask: 'foot.heelLift', weight: 1, test: (c) => c.answers.heelLift === 'slight' || c.answers.heelLift === 'clear', because: 'Your heel lifts, which adds friction.' },
       { weight: 1, test: (c) => isStatic(c.at('heel-back', 'achilles')), because: 'You feel it standing still.' },
     ],
-    actions: () => [
+    actions: (c) => [
       {
         id: 'heel-pad',
         stage: 1,
@@ -400,11 +413,12 @@ export const HYPOTHESES: Hypothesis[] = [
         reversible: 'yes',
         effort: 'minutes',
       },
-      {
-        ...stretchSpot('heel-back'),
-        caution:
-          'Bont designed Rip Jaws for heel hot spots, but the Eclipse has no thermoplastic in the heel, so expect a small change. Heat gently: Bont’s warranty excludes overheating damage.',
-      },
+      c.boot.heelReshapes === 'limited' && c.boot.shell === 'carbon'
+        ? {
+            ...stretchSpot(c.boot, 'heel-back'),
+            caution: `Bont designed Rip Jaws for heel hot spots, but the ${c.boot.short} heel reshapes less than the rest of the shell, so expect a small change. Heat gently: Bont’s warranty excludes overheating damage.`,
+          }
+        : stretchSpot(c.boot, 'heel-back'),
     ],
     sources: ['BONT-RJ', 'HAGLUND', 'BONT-ECL'],
   },
@@ -412,7 +426,7 @@ export const HYPOTHESES: Hypothesis[] = [
     id: 'heel-cup-tight',
     category: 'shell',
     title: 'The heel cup squeezes your heel',
-    why: 'A heel cup narrower than your heel presses on both sides of the heel bone. A pinched heel cup can also press the nerve that runs to the sole, numbing the bottom of the foot. The Eclipse heel has no thermoplastic, so it reshapes less than the rest of the shell.',
+    why: 'A heel cup narrower than your heel presses on both sides of the heel bone. A pinched heel cup can also press the nerve that runs to the sole, numbing the bottom of the foot.',
     priority: 37,
     gate: (c) => c.at('heel-sides').some((m) => m.sensation !== 'rubbing') || (c.has('heel-sides') && feels(c.at('arch', 'heel-bottom'), 'numb', 'burning')),
     rules: [
@@ -421,12 +435,14 @@ export const HYPOTHESES: Hypothesis[] = [
       { weight: 1, test: (c) => feels(c.at('arch', 'heel-bottom'), 'numb', 'burning'), because: 'Numbness under the arch or heel can come from a pinched heel cup.' },
       { ask: 'foot.heelLift', weight: -1, test: (c) => c.answers.heelLift === 'clear', because: 'Your heel lifts, so the heel cup is not gripping too hard.' },
     ],
-    actions: () => [
+    actions: (c) => [
       thinSocks,
-      {
-        ...stretchSpot('heel-sides'),
-        caution: 'The Eclipse heel has no thermoplastic, so expect a small change. Use gentle heat and Rip Jaws on one side at a time; Bont’s warranty excludes overheating damage.',
-      },
+      c.boot.heelReshapes === 'limited' && c.boot.shell === 'carbon'
+        ? {
+            ...stretchSpot(c.boot, 'heel-sides'),
+            caution: `The ${c.boot.short} heel reshapes less than the rest of the shell, so expect a small change. Use gentle heat and Rip Jaws on one side at a time; Bont’s warranty excludes overheating damage.`,
+          }
+        : stretchSpot(c.boot, 'heel-sides'),
     ],
     sources: ['BONT-ECL', 'BONT-RJ', 'WILDSNOW'],
   },
@@ -473,8 +489,72 @@ export const HYPOTHESES: Hypothesis[] = [
       { ask: 'skater.sessions', weight: 1, test: (c) => c.skater.sessions === 'few', because: 'The boots are new (under 5 sessions).' },
       { weight: 2, test: (c) => new Set(c.marks.filter((m) => SHELL.includes(m.zone) && isStatic([m])).map((m) => m.zone)).size >= 2, because: 'Several spots hurt standing still, which usually means the whole shell has not conformed.' },
     ],
-    actions: () => [heatMold()],
+    actions: (c) => [heatMold(c.boot)],
     sources: ['BONT-HM', 'BONT-MAN', 'IW-HM'],
+  },
+
+
+  /* ------------------------- urban skates ------------------------- */
+  {
+    id: 'liner-packed',
+    category: 'shell',
+    title: 'The liner has packed out',
+    why: 'Urban liners compress quickly, often within the first 3–5 sessions. The foot then moves inside the hard shell, the heel lifts and the toes slide forward.',
+    priority: 13,
+    gate: (c) => c.boot.kind === 'urban' && (c.marks.length > 0 || c.answers.heelLift === 'slight' || c.answers.heelLift === 'clear'),
+    rules: [
+      { ask: 'foot.heelLift', weight: 3, test: (c) => c.answers.heelLift === 'clear', because: 'Your heel clearly lifts.' },
+      { ask: 'foot.heelLift', weight: 2, test: (c) => c.answers.heelLift === 'slight', because: 'Your heel lifts a little.' },
+      { ask: 'skater.sessions', weight: 2, test: (c) => c.skater.sessions === 'many' || c.skater.sessions === 'some', because: 'Liners pack out after a handful of sessions.' },
+      { weight: 1, test: (c) => feels(c.at('heel-sides', 'heel-back', 'toe-tips'), 'rubbing', 'pressure'), because: 'Rubbing at the heel or toes fits a foot moving in the shell.' },
+      { ask: 'skater.tension', weight: 1, test: (c) => c.skater.tension === 'tight-all', because: 'Cranking everything tight is a common way of compensating for a loose liner.' },
+      { ask: 'foot.heelLift', weight: -2, test: (c) => c.answers.heelLift === 'none', because: 'Your heel stays down.' },
+    ],
+    actions: (c) => [
+      heelLockLacing,
+      {
+        id: 'liner-refresh',
+        stage: 1,
+        title: 'Take up the packed-out space, or replace the liner',
+        steps: [
+          'Add thin neoprene booties (Ezeefit 2–3 mm) to fill the volume the liner has lost.',
+          'If the liner is heat-moldable, remold it (see the molding step).',
+          'Otherwise fit an aftermarket liner with a deeper heel pocket, such as Powerslide MyFit or Rollerblade Skate Liner Plus.',
+        ],
+        reversible: 'yes',
+        effort: 'minutes',
+      },
+      heatMold(c.boot),
+    ],
+    sources: ['EB-NEXT', 'EZEE', 'IW-MYFIT'],
+  },
+  {
+    id: 'cuff-strap-pressure',
+    category: 'lacing',
+    title: 'The cuff buckle or strap presses on your leg',
+    why: 'Urban skates hold the ankle with a high cuff, a buckle and a 45° strap. Over-tightened, they press on the shin and the front of the ankle, and a strap set low digs into the top of the foot.',
+    priority: 39,
+    gate: (c) => c.boot.kind === 'urban' && c.has('cuff-front', 'instep', 'cuff-inner', 'cuff-outer'),
+    rules: [
+      { ask: 'skater.tension', weight: 2, test: (c) => c.skater.tension === 'tight-all' || c.skater.tension === 'tight-ankle', because: 'Your laces and straps are tightest at the ankle, or everywhere.' },
+      { weight: 2, test: (c) => isStatic(c.at('cuff-front', 'instep')), because: 'You feel it as soon as everything is closed.' },
+      { weight: 1, test: (c) => during(c.at('cuff-front', 'instep'), 'straights', 'pushoff'), because: 'It peaks when the ankle flexes forward against the cuff.' },
+    ],
+    actions: () => [
+      {
+        id: 'ease-straps',
+        stage: 1,
+        title: 'Ease the strap and buckle one notch',
+        steps: [
+          'Close the 45° strap just tight enough to hold the heel down, not to restrict the shin.',
+          'Loosen the cuff buckle one notch and skate a few minutes. Tighten again only if the ankle feels unsupported.',
+          'For pressure on the top of the foot, skip the lowest lace crossings under the strap.',
+        ],
+        reversible: 'yes',
+        effort: 'minutes',
+      },
+    ],
+    sources: ['IW-URBAN', 'EB-NEXT'],
   },
 
   /* ---------------------------- lacing ---------------------------- */
@@ -500,7 +580,7 @@ export const HYPOTHESES: Hypothesis[] = [
         stage: 1,
         title: 'Pad and centre the tongue',
         steps: [
-          'Centre the tongue so its padding sits over the tendon, not beside it. The Eclipse tongue has a Velcro placeholder to keep it there.',
+          'Centre the tongue so its padding sits over the tendon, not beside it.',
           'Add a strip of felt or foam on each side of the sore tendon so the pressure goes around it.',
           'Lace the top eyelets a little looser so the ankle can flex forward.',
         ],
@@ -586,9 +666,9 @@ export const HYPOTHESES: Hypothesis[] = [
     ],
     actions: (c, score) => {
       const s = frameStep(c, score, 'in')
-      return [...baselineFirst(c), frameMove('medial', s.front, s.rear)]
+      return [...baselineFirst(c), frameMove(c.boot, 'medial', s.front, s.rear)]
     },
-    sources: ['BONT-MAN', 'NETT', 'ILW-FRAME', 'PS-RACE', 'PS-FIT', 'BEGG-SHIM', 'SSPEI'],
+    sources: ['BONT-MAN', 'NETT', 'ILW-FRAME', 'PS-RACE', 'PS-FIT', 'BEGG-SHIM', 'SSPEI', 'IW-STRIDE'],
   },
   {
     id: 'frame-medial',
@@ -617,7 +697,7 @@ export const HYPOTHESES: Hypothesis[] = [
     ],
     actions: (c, score) => {
       const s = frameStep(c, score, 'out')
-      return [...baselineFirst(c), frameMove('lateral', s.front, s.rear)]
+      return [...baselineFirst(c), frameMove(c.boot, 'lateral', s.front, s.rear)]
     },
     sources: ['BONT-MAN', 'NETT', 'ILW-FRAME', 'PS-FIT', 'BEGG-SHIM'],
   },

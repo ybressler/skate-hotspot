@@ -500,3 +500,21 @@
   color: var(--cobalt-ink);
   font-weight: 600;
 }
+
+.m3-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.m3-side-label {
+  font-size: var(--step--2);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.m3-match-side {
+  font-weight: 500;
+  color: var(--text-2);
+}

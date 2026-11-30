@@ -1,7 +1,6 @@
 import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
-import { pose, type LegPose, type Pose, type ScenarioId } from './kinematics'
-import { SCENARIOS } from './kinematics'
+import { LEG_FAULTS, SCENARIOS, pose, type FaultSide, type LegPose, type Pose, type ScenarioId } from './kinematics'
 
 export type ZoneLoad = Record<ZoneId, number>
 
@@ -60,29 +59,30 @@ export function poseLoads(p: Pose, scenario: ScenarioId): Record<Side, ZoneLoad>
 }
 
 const SAMPLES = 96
-const doseCache = new Map<ScenarioId, Record<Side, ZoneLoad>>()
+const doseCache = new Map<string, Record<Side, ZoneLoad>>()
 
-/** Average load per spot over a whole stride cycle. */
-export function cycleDose(scenario: ScenarioId): Record<Side, ZoneLoad> {
-  const hit = doseCache.get(scenario)
+/** Average load per spot over a whole stride cycle, with a leg fault on one or both skates. */
+export function cycleDose(scenario: ScenarioId, side: FaultSide = 'both'): Record<Side, ZoneLoad> {
+  const key = `${scenario}|${side}`
+  const hit = doseCache.get(key)
   if (hit) return hit
   const acc: Record<Side, ZoneLoad> = {
     L: Object.fromEntries(ZONES.map((z) => [z.id, 0])) as ZoneLoad,
     R: Object.fromEntries(ZONES.map((z) => [z.id, 0])) as ZoneLoad,
   }
   for (let i = 0; i < SAMPLES; i++) {
-    const loads = poseLoads(pose(scenario, i / SAMPLES), scenario)
+    const loads = poseLoads(pose(scenario, i / SAMPLES, { side }), scenario)
     for (const side of ['L', 'R'] as Side[]) for (const z of ZONES) acc[side][z.id] += loads[side][z.id] / SAMPLES
   }
-  doseCache.set(scenario, acc)
+  doseCache.set(key, acc)
   return acc
 }
 
 /** Per-cycle samples for sparklines: knee angle and edge angle per leg. */
-export function cycleSeries(scenario: ScenarioId, n = 64) {
+export function cycleSeries(scenario: ScenarioId, side: FaultSide = 'both', n = 64) {
   const out = { kneeR: [] as number[], kneeL: [] as number[], edgeR: [] as number[], edgeL: [] as number[] }
   for (let i = 0; i < n; i++) {
-    const p = pose(scenario, i / n)
+    const p = pose(scenario, i / n, { side })
     out.kneeR.push(p.legs.R.kneeAngle)
     out.kneeL.push(p.legs.L.kneeAngle)
     out.edgeR.push(p.legs.R.edge)
@@ -93,6 +93,8 @@ export function cycleSeries(scenario: ScenarioId, n = 64) {
 
 export interface FormMatch {
   id: ScenarioId
+  /** The skate(s) the fault best explains. */
+  side: FaultSide
   /** 0–1: how much of your marked pain this form loads beyond good form. */
   score: number
   /** Your marked spots it loads most, strongest first. */
@@ -122,23 +124,30 @@ export function matchForms(marks: Record<Side, PainMark[]>, ids: ScenarioId[]): 
   const good = cycleDose('good')
   const total = (['L', 'R'] as Side[]).reduce((s, side) => s + marks[side].reduce((a, m) => a + m.severity, 0), 0)
   if (!total) return []
+  const scoreFor = (id: ScenarioId, side: FaultSide) => {
+    const dose = cycleDose(id, side)
+    const spots: FormMatch['spots'] = []
+    let sum = 0
+    for (const s of ['L', 'R'] as Side[]) {
+      for (const m of marks[s]) {
+        const extra = Math.max(0, dose[s][m.zone] - good[s][m.zone])
+        // Scale so a strong extra load (~0.35 of a cycle) counts fully.
+        const v = Math.min(1, extra / 0.35)
+        sum += v * markWeight(m, id)
+        if (v > 0.05) spots.push({ side: s, zone: m.zone, extra: v })
+      }
+    }
+    spots.sort((a, b) => b.extra - a.extra)
+    return { id, side, score: sum / total, spots }
+  }
   return ids
     .filter((id) => id !== 'good')
     .map((id) => {
-      const dose = cycleDose(id)
-      const spots: FormMatch['spots'] = []
-      let sum = 0
-      for (const side of ['L', 'R'] as Side[]) {
-        for (const m of marks[side]) {
-          const extra = Math.max(0, dose[side][m.zone] - good[side][m.zone])
-          // Scale so a strong extra load (~0.35 of a cycle) counts fully.
-          const s = Math.min(1, extra / 0.35)
-          sum += s * markWeight(m, id)
-          if (s > 0.05) spots.push({ side, zone: m.zone, extra: s })
-        }
-      }
-      spots.sort((a, b) => b.extra - a.extra)
-      return { id, score: sum / total, spots }
+      // Leg faults are tried on each skate and on both; a one-sided fault wins unless both is clearly better.
+      const options = LEG_FAULTS.includes(id) ? (['R', 'L', 'both'] as FaultSide[]) : (['both'] as FaultSide[])
+      return options
+        .map((side) => scoreFor(id, side))
+        .reduce((best, m) => (m.score > best.score + (m.side === 'both' ? 0.02 : 0) ? m : best))
     })
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
 }

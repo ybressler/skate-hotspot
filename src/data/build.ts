@@ -14,6 +14,7 @@ import {
   type SubmittedFoot,
 } from './schema'
 import { scrubNote } from './validate'
+import { bootOf, wheelsOf } from '../domain/equipment'
 
 /**
  * Turns a fitting session plus the contribute form into a submission.
@@ -35,9 +36,11 @@ export function buildSubmission(session: SessionState, input: ContributionInput)
     knowledgeVersion: knowledgeFingerprint(),
     createdMonth: monthOf(input.now),
     boot: {
-      model: 'Bont Eclipse',
+      kind: bootOf(s).kind,
+      model: bootOf(s).id,
+      urbanMount: bootOf(s).kind === 'urban' ? s.urbanMount : undefined,
       size: s.bootSize,
-      wheels: s.wheels,
+      wheels: wheelsOf(s),
       heatMolded: s.heatMolded,
       sessions: s.sessions,
     },

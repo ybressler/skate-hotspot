@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { f, smoothClosedPath, type Pt } from '../../domain/geometry'
-import type { SkateModel } from '../../domain/model'
+import { URBAN_CUFF_RISE_MM, type SkateModel } from '../../domain/model'
 import type { FootAnswers, FramePosition, PainMark, ZoneId } from '../../domain/types'
 import { Defs, Label, Paper } from './common'
 import { Markers } from './Markers'
@@ -28,11 +28,26 @@ const SHELL_HALF: Pt[] = [
   [0.4, 129],
 ]
 
+/** Urban shell: the cuff continues up to about 182 mm. */
+const URBAN_HALF: Pt[] = [
+  [0.37, -10],
+  [0.42, 12],
+  [0.43, 38],
+  [0.4, 64],
+  [0.37, 92],
+  [0.36, 130],
+  [0.38, 160],
+  [0.41, 182],
+]
+
 const TILT_DEG = 6
 
 export function RearView({ model, answers, proposed, marks, marking, selected, onZone, compact }: Props) {
   const ns = `rear${useId().replace(/[^a-z0-9]/gi, '')}`
   const { footW, layout, side } = model
+  const urban = model.kind === 'urban'
+  const half3 = urban ? URBAN_HALF : SHELL_HALF
+  const rimH = urban ? 181 : 127
   const s = side === 'R' ? 1 : -1 // + lateral to the right when seen from behind
   const r = layout.wheels[0].d / 2
   const frameTop = -9
@@ -46,14 +61,14 @@ export function RearView({ model, answers, proposed, marks, marking, selected, o
   const half = footW * 0.42 + 40
   const vMin = -half
   const vMax = half
-  const hTop = 196
+  const hTop = urban ? 240 : 196
   const hBot = groundH - 12
   const X = (v: number) => s * v
   const Y = (h: number) => -h
 
   const outline: Pt[] = [
-    ...SHELL_HALF.map(([v, h]) => [v * footW, h] as const),
-    ...[...SHELL_HALF].reverse().map(([v, h]) => [-v * footW, h] as const),
+    ...half3.map(([v, h]) => [v * footW, h] as const),
+    ...[...half3].reverse().map(([v, h]) => [-v * footW, h] as const),
   ]
   const shell = smoothClosedPath(outline, ([v, h]) => [X(v), Y(h)])
 
@@ -96,12 +111,12 @@ export function RearView({ model, answers, proposed, marks, marking, selected, o
 
         {/* Shell */}
         <path d={shell} fill="var(--dw-shell-fill)" stroke="var(--dw-shell)" strokeWidth={1.3} />
-        <path d={`M${f(X(-0.39 * footW))},${f(Y(127))}H${f(X(0.39 * footW))}`} stroke="var(--dw-shell)" strokeWidth={3} strokeLinecap="round" opacity={0.85} />
+        <path d={`M${f(X(-0.39 * footW))},${f(Y(rimH))}H${f(X(0.39 * footW))}`} stroke="var(--dw-shell)" strokeWidth={3} strokeLinecap="round" opacity={0.85} />
 
         {/* Heel and leg, x-ray */}
         <g fill="none" stroke="var(--dw-foot)" strokeWidth={0.9} strokeDasharray="3 2">
-          <path d={`M${f(X(-0.3 * footW))},${f(Y(0))}Q${f(X(-0.36 * footW))},${f(Y(40))} ${f(X(-0.24 * footW))},${f(Y(80))}L${f(X(-0.21 * footW))},${f(Y(180))}`} />
-          <path d={`M${f(X(0.3 * footW))},${f(Y(0))}Q${f(X(0.36 * footW))},${f(Y(40))} ${f(X(0.24 * footW))},${f(Y(80))}L${f(X(0.24 * footW))},${f(Y(180))}`} />
+          <path d={`M${f(X(-0.3 * footW))},${f(Y(0))}Q${f(X(-0.36 * footW))},${f(Y(40))} ${f(X(-0.24 * footW))},${f(Y(80))}L${f(X(-0.21 * footW))},${f(Y(urban ? 225 : 180))}`} />
+          <path d={`M${f(X(0.3 * footW))},${f(Y(0))}Q${f(X(0.36 * footW))},${f(Y(40))} ${f(X(0.24 * footW))},${f(Y(80))}L${f(X(0.24 * footW))},${f(Y(urban ? 225 : 180))}`} />
           <path d={`M${f(X(-0.3 * footW))},${f(Y(0))}Q0,${f(Y(-4))} ${f(X(0.3 * footW))},${f(Y(0))}`} />
         </g>
         <ellipse cx={0} cy={Y(26)} rx={footW * 0.2} ry={24} fill="none" stroke="var(--dw-bone)" strokeWidth={0.8} />
@@ -113,7 +128,7 @@ export function RearView({ model, answers, proposed, marks, marking, selected, o
         <Markers
           ns={ns}
           view="rear"
-          place={([v, h]) => [X(v * footW), Y(h)]}
+          place={([v, h], zone) => [X(v * footW), Y(h + (urban && zone?.startsWith('cuff') ? URBAN_CUFF_RISE_MM : 0))]}
           marks={marks}
           marking={marking}
           selected={selected}

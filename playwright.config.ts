@@ -23,7 +23,9 @@ export default defineConfig({
   webServer: {
     command: 'npx vite build --logLevel error && npx vite preview --port 4173 --strictPort',
     url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
+    stdout: 'ignore',
+    // Always build and serve fresh: reusing a running server can test a stale build.
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 })

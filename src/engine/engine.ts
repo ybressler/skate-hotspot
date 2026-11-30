@@ -1,5 +1,6 @@
 import type { FootAnswers, FramePosition, SessionState, Side, SkaterAnswers, ZoneId } from '../domain/types'
 import { analyseSizing } from '../domain/sizing'
+import { bootOf } from '../domain/equipment'
 import { HYPOTHESES } from './knowledge'
 import { RED_FLAGS } from './redflags'
 import type {
@@ -33,6 +34,7 @@ export function buildContext(session: SessionState, side: Side): Ctx {
     side,
     session,
     skater: session.skater,
+    boot: bootOf(session.skater),
     foot,
     answers: foot.answers,
     other,

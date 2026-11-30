@@ -11,7 +11,9 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:ui": "playwright test",
-    "test:all": "vitest run && playwright test"
+    "test:all": "vitest run && playwright test",
+    "check:safety": "node scripts/check-repo-safety.mjs",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "react": "^19.3.1",

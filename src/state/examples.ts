@@ -10,7 +10,7 @@ export function blankSession(): SessionState {
   return {
     version: 1,
     isExample: false,
-    skater: {},
+    skater: { kind: 'speed', boot: 'bont-eclipse' },
     feet: { L: emptyFoot(), R: emptyFoot() },
   }
 }
@@ -24,6 +24,8 @@ export const EXAMPLE_SESSION: SessionState = {
   version: 1,
   isExample: true,
   skater: {
+    kind: 'speed',
+    boot: 'bont-eclipse',
     level: 'club',
     bootSize: 265,
     heatMolded: 'once',
@@ -32,7 +34,7 @@ export const EXAMPLE_SESSION: SessionState = {
     sock: 'thin',
     lacing: 'standard',
     tension: 'even',
-    wheels: '4x100',
+    wheels: '4x110',
     frameSet: 'baseline',
     toePush: 'no',
   },

@@ -4,7 +4,8 @@ import type { SessionState, Side, ZoneId } from '../domain/types'
 import { ZONE_BY_ID } from '../domain/zones'
 import { diagnose } from '../engine/engine'
 import { FORMS, FORM_BY_ID } from './forms'
-import { CYCLE_SECONDS, legPhase, pose, SCENARIOS, type LegPhase, type Pose, type ScenarioId } from './kinematics'
+import { bootOf, wheelsOf } from '../domain/equipment'
+import { CYCLE_SECONDS, LEG_FAULTS, geoFor, legPhase, pose, SCENARIOS, type FaultSide, type LegPhase, type Pose, type ScenarioId } from './kinematics'
 import { cycleDose, cycleSeries, matchForms, poseLoads, type ZoneLoad } from './load'
 import { SkaterScene, type Anchor, type SceneColors, type ViewPreset } from './scene'
 import './motion.css'
@@ -27,7 +28,11 @@ const SIDES: Side[] = ['L', 'R']
 
 export default function MotionLab({ session, onOpenBench }: { session: SessionState; onOpenBench?: () => void }) {
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  const [scenario, setScenario] = useState<ScenarioId>(() => topMatch(session) ?? 'good')
+  const boot = bootOf(session.skater)
+  const geo = useMemo(() => geoFor(wheelsOf(session.skater), boot.kind), [session.skater, boot.kind])
+  const initial = useMemo(() => topMatch(session), [session])
+  const [scenario, setScenario] = useState<ScenarioId>(() => initial?.id ?? 'good')
+  const [faultSide, setFaultSide] = useState<FaultSide>(() => initial?.side ?? 'both')
   const [playing, setPlaying] = useState(!reduced)
   const [speed, setSpeed] = useState(0.5)
   const [arms, setArms] = useState<'swing' | 'back'>('swing')
@@ -35,7 +40,7 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
   const [view, setView] = useState<ViewPreset>('three-quarter')
   const [failed, setFailed] = useState(() => !hasWebGL())
   const [live, setLive] = useState<Live>(() => {
-    const p = pose(scenario, 0.25, arms)
+    const p = pose(scenario, 0.25, { arms: arms === 'back' ? 1 : 0, geo, side: faultSide })
     return { pose: p, loads: poseLoads(p, scenario) }
   })
 
@@ -45,10 +50,12 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
   const linesRef = useRef<SVGSVGElement>(null)
   const phaseRef = useRef(0.25)
   // The render loop reads the latest controls through a ref, so it never restarts.
-  const stateRef = useRef({ scenario, playing, speed, arms })
+  const stateRef = useRef({ scenario, playing, speed, arms, faultSide })
   useEffect(() => {
-    stateRef.current = { scenario, playing, speed, arms }
-  }, [scenario, playing, speed, arms])
+    stateRef.current = { scenario, playing, speed, arms, faultSide }
+  }, [scenario, playing, speed, arms, faultSide])
+  // Arms blend between swinging (0) and on the back (1), eased over about half a second.
+  const armsRef = useRef(arms === 'back' ? 1 : 0)
 
   const marks = useMemo(() => ({ L: session.feet.L.marks, R: session.feet.R.marks }), [session])
 
@@ -58,7 +65,7 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
     if (!host || failed) return
     let scene: SkaterScene
     try {
-      scene = new SkaterScene(host, readColors())
+      scene = new SkaterScene(host, readColors(), geo)
     } catch {
       const id = requestAnimationFrame(() => setFailed(true))
       return () => cancelAnimationFrame(id)
@@ -69,10 +76,15 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
     scene.tick = (dt) => {
       const st = stateRef.current
       if (st.playing) phaseRef.current = (phaseRef.current + (dt * st.speed) / CYCLE_SECONDS) % 1
+      const target = st.arms === 'back' ? 1 : 0
+      if (armsRef.current !== target) {
+        const step = dt / 0.55
+        armsRef.current = target > armsRef.current ? Math.min(target, armsRef.current + step) : Math.max(target, armsRef.current - step)
+      }
       // Same inputs, same frame object: lets the scene skip redraws while paused.
-      const key = `${st.scenario}|${st.arms}|${phaseRef.current}`
+      const key = `${st.scenario}|${st.faultSide}|${armsRef.current}|${phaseRef.current}`
       if (cache?.key === key) return cache.frame
-      const p = pose(st.scenario, phaseRef.current, st.arms)
+      const p = pose(st.scenario, phaseRef.current, { arms: armsRef.current, geo, side: st.faultSide })
       const loads = poseLoads(p, st.scenario)
       cache = { key, frame: { pose: p, loads } }
       const now = performance.now()
@@ -95,18 +107,27 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
       scene.dispose()
       sceneRef.current = null
     }
-  }, [failed])
+  }, [failed, geo])
 
   useEffect(() => sceneRef.current?.setPlaying(playing), [playing])
   useEffect(() => sceneRef.current?.setMarks(marks), [marks])
   useEffect(() => sceneRef.current?.setView(view), [view])
 
   const form = FORM_BY_ID[scenario]
-  const series = useMemo(() => cycleSeries(scenario), [scenario])
-  const dose = useMemo(() => cycleDose(scenario), [scenario])
+  const legFault = LEG_FAULTS.includes(scenario)
+  const side = legFault ? faultSide : 'both'
+  const series = useMemo(() => cycleSeries(scenario, side), [scenario, side])
+  const dose = useMemo(() => cycleDose(scenario, side), [scenario, side])
   const goodDose = useMemo(() => cycleDose('good'), [])
   const matches = useMemo(() => matchForms(marks, FORMS.map((f) => f.id)), [marks])
   const dx = useMemo(() => ({ L: diagnose(session, 'L'), R: diagnose(session, 'R') }), [session])
+
+  /** Selecting a form also picks the skate it best explains, so a one-sided problem shows on one skate. */
+  const choose = (id: ScenarioId) => {
+    setScenario(id)
+    const m = matches.find((x) => x.id === id)
+    if (LEG_FAULTS.includes(id)) setFaultSide(m?.side ?? markedSide(marks))
+  }
 
   const scrub = (v: number) => {
     phaseRef.current = v
@@ -204,16 +225,33 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
                   role="radio"
                   aria-checked={scenario === f.id}
                   className={`m3-form${scenario === f.id ? ' is-on' : ''}`}
-                  onClick={() => setScenario(f.id)}
+                  onClick={() => choose(f.id)}
                 >
                   <span className="m3-form-name">{f.name}</span>
-                  {match && match.score >= 0.15 && <span className="m3-form-match">{Math.round(match.score * 100)}% match</span>}
+                  {match && match.score >= 0.15 && (
+                    <span className="m3-form-match">
+                      {Math.round(match.score * 100)}% match{match.side !== 'both' ? ` · ${match.side === 'L' ? 'left' : 'right'}` : ''}
+                    </span>
+                  )}
                 </button>
               )
             })}
           </div>
+          {legFault && (
+            <div className="m3-side">
+              <span className="m3-side-label">Show it on</span>
+              <div className="m3-speed" role="radiogroup" aria-label="Which skate">
+                {(['L', 'R', 'both'] as FaultSide[]).map((s) => (
+                  <button key={s} type="button" role="radio" aria-checked={faultSide === s} className={`m3-chip${faultSide === s ? ' is-on' : ''}`} onClick={() => setFaultSide(s)}>
+                    {s === 'L' ? 'Left skate' : s === 'R' ? 'Right skate' : 'Both'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="m3-looks">{form.looks}</p>
           <p className="m3-cue">{form.cue}</p>
+          {boot.kind === 'urban' && <p className="m3-sub">Shown with a speed-skating stroke, a little more upright. Urban skating usually stands taller still.</p>}
           <div className="m3-toggles">
             <div className="m3-speed" role="radiogroup" aria-label="Arms">
               {(['swing', 'back'] as const).map((a) => (
@@ -316,9 +354,12 @@ export default function MotionLab({ session, onOpenBench }: { session: SessionSt
                 const linked = SIDES.flatMap((s) => dx[s].reported.filter((r) => f.findings.includes(r.hyp.id)).map((r) => ({ s, r })))
                 return (
                   <li key={m.id}>
-                    <button type="button" className={`m3-match${scenario === m.id ? ' is-on' : ''}`} onClick={() => setScenario(m.id)}>
+                    <button type="button" className={`m3-match${scenario === m.id ? ' is-on' : ''}`} onClick={() => choose(m.id)}>
                       <span className="m3-match-head">
-                        <span className="m3-match-name">{f.name}</span>
+                        <span className="m3-match-name">
+                          {f.name}
+                          {m.side !== 'both' && <span className="m3-match-side"> · {m.side === 'L' ? 'left skate' : 'right skate'}</span>}
+                        </span>
                         <span className="m3-match-pct">{Math.round(m.score * 100)}%</span>
                       </span>
                       <span className="m3-bar-track">
@@ -362,9 +403,16 @@ function edgeText(deg: number) {
   return a < 2 ? 'flat' : `${a}° ${deg > 0 ? 'in' : 'out'}`
 }
 
-function topMatch(session: SessionState): ScenarioId | undefined {
+function topMatch(session: SessionState): { id: ScenarioId; side: FaultSide } | undefined {
   const m = matchForms({ L: session.feet.L.marks, R: session.feet.R.marks }, FORMS.map((f) => f.id))
-  return m[0] && m[0].score >= 0.2 ? m[0].id : undefined
+  return m[0] && m[0].score >= 0.2 ? { id: m[0].id, side: m[0].side } : undefined
+}
+
+/** The skate with marks, if only one has any. */
+function markedSide(marks: Record<Side, unknown[]>): FaultSide {
+  if (marks.L.length && !marks.R.length) return 'L'
+  if (marks.R.length && !marks.L.length) return 'R'
+  return 'both'
 }
 
 /** Phase bands for both legs across one stride. */

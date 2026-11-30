@@ -10,6 +10,7 @@ import { SetupPanel } from './components/SetupPanel'
 import { SkateSheet } from './components/SkateSheet'
 import { newMarkId, useSession } from './state/store'
 import { ZONE_BY_ID } from './domain/zones'
+import { bootOf } from './domain/equipment'
 
 type Pane = 'mark' | 'setup' | 'plan'
 type View = 'bench' | 'motion' | 'contribute'
@@ -108,7 +109,7 @@ export default function App() {
           </svg>
           <div>
             <h1 className="wordmark">Skate Hotspot</h1>
-            <p className="tagline">Fit diagnosis for the Bont Eclipse</p>
+            <p className="tagline">Fit diagnosis for {bootOf(session.skater).kind === 'urban' ? 'urban skates' : `the ${bootOf(session.skater).name}`}</p>
           </div>
         </div>
 

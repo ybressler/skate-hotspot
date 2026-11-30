@@ -1,4 +1,4 @@
-import { ECLIPSE } from '../domain/bont'
+import type { BootProfile } from '../domain/equipment'
 import { ZONE_BY_ID } from '../domain/zones'
 import type { ZoneId } from '../domain/types'
 import type { Action } from './types'
@@ -6,43 +6,112 @@ import type { Action } from './types'
 /**
  * Reusable fixes. Actions with the same id are merged in the plan, so a fix
  * suggested by several findings appears once, credited to the strongest.
+ * Fixes that depend on the skate (molding, stretching, moving the frame) take its profile.
  */
 
-const HM = ECLIPSE.heatMold
-
-export function heatMold(extra?: { padsOn?: string; purpose?: string }): Action {
-  const steps = [
-    'Take off the frame, the insoles and any special laces.',
-    `Check the oven with a separate thermometer (built-in thermostats drift), then heat it to ${HM.tempC} °C / ${HM.tempF} °F.`,
-    `Bake the boots for ${HM.minutes} minutes. They are ready when the back of the boot gives a little when squeezed.`,
-    'Let them cool for a minute and test the inside with your hand. Put the insoles back.',
-  ]
-  if (extra?.padsOn) steps.push(extra.padsOn)
-  steps.push(
-    'Put the boots on in the socks you skate in. Lace and buckle firmly, then stand with your knees slightly bent. Do not walk or lift your heels while the boots are hot.',
-    `Hold that position for ${HM.coolOnFeetMin} minutes while the shell cools, then leave the boots ${HM.cureHours} hours before skating.`,
-  )
+export function heatMold(boot: BootProfile, extra?: { padsOn?: string; purpose?: string }): Action {
+  const m = boot.mold
+  if (m.method === 'none') {
+    return {
+      id: 'no-mold-padding',
+      stage: 1,
+      title: `Shape the fit with padding (the ${boot.short} can’t be heat-molded)`,
+      steps: [
+        'Fill gaps with thin neoprene booties (Ezeefit 2–3 mm) or a thicker insole where the boot feels loose.',
+        'Relieve pressure points with a donut pad around the bump rather than on it.',
+        'If a bony spot still presses, ask a skate fitter whether the shell can be worked locally.',
+      ],
+      reversible: 'yes',
+      effort: 'minutes',
+      caution: m.caution,
+    }
+  }
+  let steps: string[]
+  if (m.method === 'oven') {
+    steps = [
+      'Take off the frame, the insoles and any special laces.',
+      `Check the oven with a separate thermometer (built-in thermostats drift), then heat it to ${m.tempC} °C / ${m.tempF} °F.`,
+      `Bake the boots for ${m.minutes} minutes. They are ready when the back of the boot gives a little when squeezed.`,
+      'Let them cool for a minute and test the inside with your hand. Put the insoles back.',
+    ]
+    if (extra?.padsOn) steps.push(extra.padsOn)
+    steps.push(
+      'Put the boots on in the socks you skate in. Lace and buckle firmly, then stand with your knees slightly bent. Do not walk or lift your heels while the boots are hot.',
+      'Hold that position for 5–10 minutes while the shell cools, then leave the boots 24 hours before skating.',
+    )
+  } else if (m.method === 'heat-gun') {
+    steps = [
+      `Do not use an oven: Bont says the ${boot.short} must be heated one area at a time.`,
+      'Heat the area that needs to change with a heat gun held at least 20 cm away and kept moving, or a hair dryer for about 5 minutes, until the shell gives under thumb pressure.',
+    ]
+    if (extra?.padsOn) steps.push(extra.padsOn)
+    steps.push(
+      'Put the boot on in your skating socks, lace firmly and stand with your knees slightly bent while it cools, about 5–10 minutes.',
+      'Repeat for the next area. Leave the boots 24 hours before skating.',
+    )
+  } else {
+    steps = [
+      'Check the liner is sold as heat-moldable. Integrated liners (such as the Seba High Light) and most stock liners aren’t; pad or replace those instead.',
+      'Take the liner out and remove its footbed. Heat it the way its maker says: Powerslide MyFit liners take about 80 °C / 175 °F for 5–7 minutes or a hair dryer; Intuition liners must never go in an oven (use their heat-sock method).',
+    ]
+    if (extra?.padsOn) steps.push(extra.padsOn)
+    steps.push(
+      'Put the warm liner back in the shell, step in wearing thin socks, and close the laces, buckle and power strap firmly.',
+      'Sit or stand in skating position without walking until the liner has cooled, about 5–10 minutes.',
+    )
+  }
+  const what = m.method === 'liner' ? 'liners' : 'boots'
   return {
     id: extra?.padsOn ? `heat-mold:${extra.purpose}` : 'heat-mold',
     stage: 2,
-    title: extra?.purpose ? `Heat-mold the boots ${extra.purpose}` : 'Heat-mold the boots',
+    title: extra?.purpose ? `Heat-mold the ${what} ${extra.purpose}` : `Heat-mold the ${what}`,
     steps,
     reversible: 'yes',
     effort: 'an hour',
     effect: { heatMold: true },
-    caution:
-      'The Eclipse is only partly heat-moldable and has no thermoplastic in the heel, so the forefoot and cuff change more than the heel. Bont’s warranty excludes damage from overheating. Bont’s no-oven warning covers the Vaypor VII and Slipstream, not the Eclipse.',
+    caution: m.caution,
   }
 }
 
-export function stretchSpot(zone: ZoneId, direction = 'outward'): Action {
+export function stretchSpot(boot: BootProfile, zone: ZoneId, direction = 'outward'): Action {
   const z = ZONE_BY_ID[zone]
+  const spot = z.anatomy.split(' (')[0].toLowerCase()
+  if (boot.mold.method === 'none') {
+    return {
+      id: `stretch:${zone}`,
+      stage: 4,
+      title: `Ask a fitter about the ${z.name.toLowerCase()}`,
+      steps: [
+        `The ${boot.short} isn’t heat-moldable, so don’t heat the shell yourself.`,
+        `Keep a donut pad around the ${spot} and ask a skate fitter whether that spot can be worked.`,
+      ],
+      reversible: 'yes',
+      effort: 'shop visit',
+      effect: { stretched: zone },
+    }
+  }
+  if (boot.shell === 'plastic') {
+    return {
+      id: `stretch:${zone}`,
+      stage: 4,
+      title: `Have the shell punched ${direction} at the ${z.name.toLowerCase()}`,
+      steps: [
+        `First try relief inside the boot: a donut pad on the liner around the ${spot}, or thin the liner foam over it.`,
+        'If that isn’t enough, a skate or ski-boot fitter can work a plastic shell with local heat and a stretcher. Most urban makers don’t support home shell molding.',
+        'Mark the spot with lipstick or chalk on your foot so the fitter sees exactly where it presses.',
+      ],
+      reversible: 'mostly',
+      effort: 'shop visit',
+      effect: { stretched: zone },
+      caution: 'Heating a plastic shell at home can warp it or weaken the frame mount. Leave it to a fitter.',
+    }
+  }
   return {
     id: `stretch:${zone}`,
     stage: 4,
     title: `Stretch the shell ${direction} at the ${z.name.toLowerCase()}`,
     steps: [
-      `Find the exact spot: dab lipstick or chalk on the ${z.anatomy.split(' (')[0].toLowerCase()}, put the boot on and take it off. The mark shows on the inside of the shell.`,
+      `Find the exact spot: dab lipstick or chalk on the ${spot}, put the boot on and take it off. The mark shows on the inside of the shell.`,
       'Heat only that spot. Hold a heat gun at least 20 cm away and keep it moving, or use a hair dryer for about 5 minutes, until the shell gives under firm thumb pressure.',
       `Press it ${direction} from the inside with the rounded end of a blunt tool (Bont suggests a screwdriver handle), Bont Rip Jaws or a ball-and-ring stretcher. Hold until it has cooled.`,
       'Alternative (inside-out method): tape a 3 mm pad shaped like the bump onto your skin, pull your sock over it, warm the spot, put the boot on, lace firmly and let it cool on your foot.',
@@ -119,7 +188,7 @@ export const fillVolume: Action = {
   stage: 1,
   title: 'Take up spare volume with thin neoprene booties',
   steps: [
-    'Bont points skaters to Ezeefit booties for fit problems. The 3 mm ankle bootie takes up volume around the heel and ankle.',
+    'Thin neoprene booties (Bont points skaters to Ezeefit; the 3 mm ankle bootie) take up volume around the heel and ankle. In urban skates, a packed-out liner may need replacing instead.',
     'Stay with thin socks. Thick socks compress and slide, so they add movement instead of removing it.',
     'Re-check heel lift in skating position after adding them.',
   ],
@@ -132,7 +201,7 @@ export const archSupport: Action = {
   stage: 1,
   title: 'Support the arch before you touch the frame',
   steps: [
-    'Replace the stock insole (a flat 3 mm EVA sheet on the Eclipse) with a supportive or heat-moldable footbed, or a custom one.',
+    'Replace the stock insole with a supportive or heat-moldable footbed, or a custom one.',
     'Check that it fits the shell without lifting your heel or crowding the toes.',
     'Skate two sessions and re-test the relaxed-ankle stand. If the skate still tips in, then look at the frame.',
   ],
@@ -176,14 +245,15 @@ export function checkLength(): Action {
     steps: [
       'Lace up normally in your skating socks and stand tall. Your longest toe should just touch the end.',
       'Bend into skating position. The toes should pull back slightly from the end.',
-      'If your toes are curled while standing tall, the shell is short. Compare your foot length with Bont’s chart: the size number is the longest foot it fits, in mm.',
+      'If your toes are curled while standing tall, the boot is short. Compare your measured foot length with the size chart for your skates.',
     ],
     reversible: 'yes',
     effort: 'minutes',
   }
 }
 
-export function setBaseline(): Action {
+export function setBaseline(boot: BootProfile): Action {
+  const how = boot.mount.lateral === 'slider' ? 'slide the sliders' : 'shift the frame in its mounting slots'
   return {
     id: 'set-baseline',
     stage: 0,
@@ -192,7 +262,7 @@ export function setBaseline(): Action {
     steps: [
       'Bont’s rule is to centre the frame under the centre of the heel at the back and the centre of the 2nd toe at the front.',
       'Pull the tongue aside and find the centre of your 2nd toe through the boot. Mark the heel centre on the back of the shell.',
-      'Stretch a thread or straight edge between the two marks, then slide the sliders until the frame centreline sits on it. Tighten front and rear alternately until very snug.',
+      `Stretch a thread or straight edge between the two marks, then ${how} until the frame centreline sits on it. Tighten front and rear alternately until very snug.`,
       'Some coaches prefer the gap between the big and 2nd toe (Begg). That is about 9 mm further toward the big toe at the front mount, so pick one as your starting point and record it.',
     ],
     reversible: 'yes',
@@ -200,21 +270,43 @@ export function setBaseline(): Action {
   }
 }
 
-export function frameMove(direction: 'medial' | 'lateral', frontMm: number, rearMm: number): Action {
+/**
+ * Corrects a skate that tips in (move toward the big toe) or out (toward the little toe).
+ * On mounts that can't shift sideways, a cant shim does the same job.
+ */
+export function frameMove(boot: BootProfile, direction: 'medial' | 'lateral', frontMm: number, rearMm: number): Action {
   const toward = direction === 'medial' ? 'big toe' : 'little toe'
+  const wedgeSide = direction === 'medial' ? 'little-toe' : 'big-toe'
+  if (!boot.mount.lateral) {
+    return {
+      id: `cant-${direction}`,
+      stage: 3,
+      title: `Cant the frame with a shim, thick side toward the ${wedgeSide} side`,
+      steps: [
+        'Your frame mount can’t shift sideways, so tilt it instead: a thin wedge (shim) between the boot and the frame does the same job as moving the frame.',
+        `Fit one wedge (Powerslide Stride Control or similar) under the mount, thick side toward the ${wedgeSide} side, opposite the way the ankle rolls (Begg, Powerslide). Don’t stack wedges.`,
+        'Use longer bolts if the originals no longer reach fully, and tighten firmly. On non-Powerslide frames, the wedge’s locating pins may need filing off.',
+        'Re-test with the relaxed-ankle stand and a one-foot glide. Add a second wedge only if one isn’t enough.',
+      ],
+      reversible: 'yes',
+      effort: 'minutes',
+      effect: { skater: { frameSet: 'moved' } },
+      caution: 'Too much cant presses the ankles and can make the feet fold under (Begg). Change one wedge at a time.',
+    }
+  }
   const sign = direction === 'medial' ? -1 : 1
   const both = rearMm > 0
   const title = both
     ? `Shift the frame toward the ${toward}: ${fmt(frontMm)} front, ${fmt(rearMm)} rear`
     : `Shift the front of the frame ${fmt(frontMm)} toward the ${toward}`
-  const wedgeSide = direction === 'medial' ? 'little-toe' : 'big-toe'
+  const part = boot.mount.lateral === 'slider' ? 'slider' : 'frame in its slots'
   return {
     id: `frame-${direction}`,
     stage: 3,
     title,
     steps: [
       'Mark where the frame sits now: put tape across the sole at each mount and draw a line along the frame edge.',
-      `Loosen the mounting bolt${both ? 's' : ''} just enough for the slider to move.`,
+      `Loosen the mounting bolt${both ? 's' : ''} just enough for the ${part} to move.`,
       `Slide the front ${fmt(frontMm)} toward the ${toward}${both ? `, and the rear ${fmt(rearMm)}` : '. Leave the rear where it is'}. Measure against your tape line with calipers or a steel rule.`,
       'Tighten front and rear alternately until very snug (Bont). Powerslide gives about 4–5 Nm.',
       'Re-test with the relaxed-ankle stand, 2 minutes of skating and a one-foot glide. Then skate two sessions before changing anything else.',
@@ -223,7 +315,7 @@ export function frameMove(direction: 'medial' | 'lateral', frontMm: number, rear
     effort: 'minutes',
     frameDelta: { frontMm: sign * frontMm, rearMm: sign * rearMm },
     effect: { skater: { frameSet: 'moved' } },
-    caution: `If the slider runs out of travel, re-centre it and add one 1 mm Bont wedge, thick side toward the ${wedgeSide} (Begg, Powerslide). Bont’s own wedge copy says the opposite side, so test it. Bont’s warranty excludes damage from washers between boot and frame.`,
+    caution: `If the ${part} runs out of travel, re-centre it and add one 1 mm Bont wedge, thick side toward the ${wedgeSide} (Begg, Powerslide). Bont’s own wedge copy says the opposite side, so test it. Bont’s warranty excludes damage from washers between boot and frame.`,
   }
 }
 

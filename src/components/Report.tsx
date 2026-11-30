@@ -1,5 +1,5 @@
 import { useState, type Dispatch } from 'react'
-import { QUESTION_BY_ID } from '../domain/questions'
+import { resolveQuestion } from '../domain/questions'
 import type { SessionState, Side } from '../domain/types'
 import { SOURCES } from '../engine/sources'
 import { STAGE_LABEL, type Action as FixAction, type Confidence, type Diagnosis, type Finding, type Stage } from '../engine/types'
@@ -106,7 +106,7 @@ export function Report({ session, side, dx, otherDx, dispatch, onSwitchSide }: P
           </h2>
           <div className="sharpen-list">
             {dx.questions.map((q) => {
-              const def = QUESTION_BY_ID[q]
+              const def = resolveQuestion(q, session.skater)
               if (!def) return null
               return (
                 <QuestionControl

@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { f, smoothClosedPath, smoothOpenPath, type Pt } from '../../domain/geometry'
-import type { SkateModel } from '../../domain/model'
+import { URBAN_CUFF_RISE_MM, type SkateModel } from '../../domain/model'
 import type { PainMark, ZoneId } from '../../domain/types'
 import { Defs, Label, Paper, ScaleBar } from './common'
 import { Markers } from './Markers'
@@ -48,6 +48,39 @@ const SHELL: Pt[] = [
   [-0.015, -5],
 ]
 
+/** Urban hard shell: taller hinged cuff, fuller toe. */
+const URBAN_SHELL: Pt[] = [
+  [0.0, -10],
+  [0.5, -10],
+  [0.97, -10],
+  [1.01, -5],
+  [1.035, 6],
+  [1.04, 18],
+  [1.026, 30],
+  [0.99, 40],
+  [0.93, 46],
+  [0.82, 52],
+  [0.7, 58],
+  [0.6, 65],
+  [0.5, 75],
+  [0.43, 88],
+  [0.38, 104],
+  [0.35, 124],
+  [0.33, 150],
+  [0.31, 172],
+  [0.22, 178],
+  [0.1, 182],
+  [0.0, 182],
+  [-0.03, 178],
+  [-0.04, 150],
+  [-0.035, 120],
+  [-0.03, 95],
+  [-0.045, 60],
+  [-0.05, 30],
+  [-0.04, 8],
+  [-0.02, -6],
+]
+
 /** Foot and lower leg profile (x-ray): u as a fraction of foot length, h in mm. */
 const LEG_FRONT: Pt[] = [
   [0.06, 0],
@@ -79,21 +112,23 @@ const LEG_BACK: Pt[] = [
 export function SideView({ model, face, marks, marking, selected, onZone, compact, tight }: Props) {
   const ns = `side${face}${useId().replace(/[^a-z0-9]/gi, '')}`
   const { footL, bootL, layout } = model
+  const urban = model.kind === 'urban'
   const r = layout.wheels[0].d / 2
-  const frameTop = -9
+  const frameTop = urban ? -12 : -9
   const axleH = frameTop - (r + 9)
   const groundH = axleH - r
 
   const uMin = tight ? -30 : Math.min(layout.runStartU, -14) - 18
   const uMax = tight ? bootL + 26 : Math.max(layout.runEndU, bootL + 14) + 18
-  const hTop = 182
+  const hTop = urban ? 222 : 182
   const hBot = groundH - 10
   const X = (u: number) => u
   const Y = (h: number) => -h
 
-  const shell = smoothClosedPath(SHELL.map(([u, h]) => [u * bootL, h] as const), ([u, h]) => [X(u), Y(h)])
-  const front = smoothOpenPath(LEG_FRONT.map(([u, h]) => [u * footL, h] as const), ([u, h]) => [X(u), Y(h)])
-  const back = smoothOpenPath(LEG_BACK.map(([u, h]) => [u * footL, h] as const), ([u, h]) => [X(u), Y(h)])
+  const shell = smoothClosedPath((urban ? URBAN_SHELL : SHELL).map(([u, h]) => [u * bootL, h] as const), ([u, h]) => [X(u), Y(h)])
+  const legTop = (h: number) => (urban && h >= 168 ? 208 : h)
+  const front = smoothOpenPath(LEG_FRONT.map(([u, h]) => [u * footL, legTop(h)] as const), ([u, h]) => [X(u), Y(h)])
+  const back = smoothOpenPath(LEG_BACK.map(([u, h]) => [u * footL, legTop(h)] as const), ([u, h]) => [X(u), Y(h)])
 
   const malleolus = face === 'medial' ? { u: 0.19, h: 74 } : { u: 0.15, h: 62 }
   const eyelets = [0.47, 0.53, 0.59, 0.65, 0.71, 0.77].map((k) => {
@@ -179,8 +214,30 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
           strokeDasharray="2.5 2"
           opacity={0.7}
         />
+        {urban && (
+          <g>
+            <path
+              d={smoothOpenPath(
+                [
+                  [0.37 * bootL, 112],
+                  [0.3 * bootL, 100],
+                  [0.17 * bootL, 92],
+                  [0.02 * bootL, 100],
+                ],
+                ([u, h]) => [X(u), Y(h)],
+              )}
+              fill="none"
+              stroke="var(--dw-shell)"
+              strokeWidth={0.8}
+            />
+            <circle cx={f(0.17 * bootL)} cy={f(Y(72))} r={4} fill="var(--dw-paper)" stroke="var(--dw-shell)" strokeWidth={1} />
+            <path d={`M${f(0.33 * bootL)},${f(Y(160))}L${f(0.06 * bootL)},${f(Y(150))}`} stroke="var(--dw-shell)" strokeWidth={5} strokeLinecap="round" opacity={0.4} />
+            <rect x={0.2 * bootL} y={Y(162)} width={14} height={9} rx={2} fill="var(--dw-paper)" stroke="var(--dw-shell)" strokeWidth={0.9} />
+          </g>
+        )}
         {/* cuff roll */}
         <path
+          display={urban ? 'none' : undefined}
           d={smoothOpenPath(
             [
               [0.325 * bootL, 98],
@@ -198,6 +255,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
         />
         {/* buckle strap */}
         <path
+          display={urban ? 'none' : undefined}
           d={`M${f(0.37 * bootL)},${f(Y(84))}L${f(0.19 * bootL)},${f(Y(80))}`}
           stroke="var(--dw-shell)"
           strokeWidth={4}
@@ -222,7 +280,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
       </g>
       {/* Leg break line */}
       <path
-        d={`M${f(0.03 * footL)},${f(Y(170))}l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3`}
+        d={`M${f(0.03 * footL)},${f(Y(urban ? 210 : 170))}l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3l6,-3l6,3`}
         stroke="var(--text-3)"
         strokeWidth={0.6}
         fill="none"
@@ -243,7 +301,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
       <Markers
         ns={ns}
         view={face}
-        place={([u, h]) => [X(u * footL), Y(h)]}
+        place={([u, h], zone) => [X(u * footL), Y(h + (urban && zone?.startsWith('cuff') ? URBAN_CUFF_RISE_MM : 0))]}
         marks={marks}
         marking={marking}
         selected={selected}

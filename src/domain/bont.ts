@@ -1,9 +1,7 @@
 /**
- * Bont Eclipse facts used by the app. Sources are listed in engine/sources.ts.
- *
- * The Eclipse (2026) is Bont's entry-level low-cut inline racing boot, replacing the Jet.
- * Bont's 2026 sizing is in 5 mm steps where the size number is the longest foot length
- * it fits (size 240 = feet 236–240 mm). One width only.
+ * Bont's 2026 inline speed size chart (Eclipse, Slipstream, Vaypor VII). Sizes go in
+ * 5 mm steps and the size number is the longest foot length it fits (size 240 = feet
+ * 236–240 mm). Sources are listed in engine/sources.ts.
  */
 
 export interface SizeRow {
@@ -46,36 +44,8 @@ export const ECLIPSE_SIZES: SizeRow[] = [
   [305, 301, 305, 109, 121],
 ].map(([size, footMin, footMax, widthMin, widthMax]) => ({ size, footMin, footMax, widthMin, widthMax }))
 
-export const ECLIPSE = {
-  name: 'Bont Eclipse',
-  discipline: 'Inline speed',
-  /** Sizes 195–215 ship with 165 mm mounts; larger sizes 195 mm. */
-  mountFor(size: number | undefined): 165 | 195 {
-    return size !== undefined && size <= 215 ? 165 : 195
-  },
-  heatMold: {
-    tempC: 85,
-    tempF: 185,
-    minutes: '15–20',
-    coolOnFeetMin: '5–10',
-    cureHours: 24,
-  },
-  insole: 'Heat-moldable EVA, 65A, 3 mm',
-  closure: 'Waxed laces, lace cover, one micro-adjustable buckle',
-  /** Bont: centre of heel at the back, centre of 2nd toe at the front. */
-  alignmentRule: 'Centre of the heel at the back, centre of the 2nd toe at the front',
-  /** Not published by Bont. Used only to warn before a recommendation runs past the slider. */
-  assumedSliderTravelMm: 3,
-  wheelSetups: {
-    '4x90': { count: 4, d: 90, frameIn: 11.25 },
-    '4x100': { count: 4, d: 100, frameIn: 12 },
-    '4x110': { count: 4, d: 110, frameIn: 13.2 },
-    '3x110': { count: 3, d: 110, frameIn: 11.25 },
-    '3x125': { count: 3, d: 125, frameIn: 12.8 },
-  },
-} as const
-
-export type WheelSetup = keyof typeof ECLIPSE.wheelSetups
+/** Bont's alignment rule for its speed boots. */
+export const BONT_ALIGNMENT = 'Centre of the heel at the back, centre of the 2nd toe at the front'
 
 export const SIZE_OPTIONS = ECLIPSE_SIZES.map((r) => r.size)
 

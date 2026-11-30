@@ -76,12 +76,12 @@ export class App {
 
   /** A choice answer on the Details step. (The fix plan can repeat a question; this targets the Details copy.) */
   answer(question: string | RegExp, option: string): Locator {
-    return this.detailsStep().getByRole('radiogroup', { name: question }).getByRole('radio', { name: option, exact: true })
+    return this.detailsStep().getByRole('radiogroup', { name: question, exact: typeof question === 'string' }).getByRole('radio', { name: option, exact: true })
   }
 
   /** A choice inside the spot details panel. */
   detail(question: string, option: string): Locator {
-    return this.page.getByRole('radiogroup', { name: question }).getByRole('radio', { name: option, exact: true })
+    return this.page.getByRole('radiogroup', { name: question, exact: typeof question === 'string' }).getByRole('radio', { name: option, exact: true })
   }
 
   nextChange(): Locator {

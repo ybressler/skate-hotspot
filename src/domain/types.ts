@@ -1,4 +1,4 @@
-import type { WheelSetup } from './bont'
+import type { BootId, SkateKind, UrbanMount, WheelSetup } from './equipment'
 
 export type Side = 'L' | 'R'
 
@@ -88,7 +88,13 @@ export type LaceTension = 'even' | 'tight-forefoot' | 'tight-ankle' | 'tight-all
 
 /** Answers about the skater and the skate that apply to both feet. */
 export interface SkaterAnswers {
+  /** Speed skates (Bont) or urban skates. Defaults to speed. */
+  kind?: SkateKind
+  boot?: BootId
+  /** Urban skates only: how the frame is mounted. */
+  urbanMount?: UrbanMount
   level?: 'new' | 'club' | 'racing'
+  /** Bont mm size for speed boots, EU shoe size for urban skates. */
   bootSize?: number
   heatMolded?: 'never' | 'once' | 'multiple'
   sessions?: 'few' | 'some' | 'many'

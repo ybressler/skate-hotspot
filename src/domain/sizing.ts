@@ -1,4 +1,5 @@
 import { sizeForLength, sizeRow } from './bont'
+import { bootOf, euToFootMm } from './equipment'
 import type { FootAnswers, SkaterAnswers } from './types'
 
 export interface SizingResult {
@@ -25,6 +26,10 @@ export interface SizingResult {
  * fit where toes lightly touch the end standing upright.
  */
 export function analyseSizing(skater: SkaterAnswers, foot: FootAnswers): SizingResult {
+  const sizing = bootOf(skater).sizing
+  if (sizing === 'eu') return analyseEu(skater, foot)
+  // Bont's older chart isn't built in, so nothing to compare against.
+  if (sizing === 'bont-legacy') return { verdict: {}, notes: [] }
   const row = sizeRow(skater.bootSize)
   const notes: string[] = []
   const out: SizingResult = { verdict: {}, notes }
@@ -72,6 +77,34 @@ export function analyseSizing(skater: SkaterAnswers, foot: FootAnswers): SizingR
       out.widthDeltaMm = 0
       out.verdict.width = 'in-range'
     }
+  }
+  return out
+}
+
+/**
+ * Urban skates are sold in EU shoe sizes, with no published width chart, so only
+ * length is checked: the EU size's nominal foot length against the measured foot.
+ */
+function analyseEu(skater: SkaterAnswers, foot: FootAnswers): SizingResult {
+  const notes: string[] = []
+  const out: SizingResult = { verdict: {}, notes }
+  if (skater.bootSize === undefined) return out
+  const nominal = euToFootMm(skater.bootSize)
+  out.bootLengthMm = nominal + 4
+  if (foot.lengthMm === undefined) return out
+  const d = foot.lengthMm - nominal
+  out.lengthDeltaMm = d
+  if (d > 3) {
+    out.verdict.length = 'short'
+    notes.push(`Your foot is about ${d} mm longer than EU ${skater.bootSize} is made for (about ${nominal} mm).`)
+  } else if (d < -10) {
+    out.verdict.length = 'long'
+    notes.push(`Your foot is about ${-d} mm shorter than EU ${skater.bootSize}: at least a size big.`)
+  } else if (d < -5) {
+    out.verdict.length = 'roomy'
+    notes.push(`EU ${skater.bootSize} leaves about ${-d} mm at the toe.`)
+  } else {
+    out.verdict.length = 'snug'
   }
   return out
 }

@@ -11,7 +11,42 @@
  * inside edge, recover), not motion-capture data.
  */
 
+import { WHEELS, type SkateKind, type WheelSetup } from '../domain/equipment'
+
 export type ScenarioId = 'good' | 'ankle-in' | 'ankle-out' | 'toe-push' | 'sit-back' | 'upright' | 'knees-in' | 'corner'
+
+/** Which skate a fault is applied to. Body-wide forms (posture, corners) always apply to both. */
+export type FaultSide = 'L' | 'R' | 'both'
+
+/** Faults that live in one leg and can be shown on one skate only. */
+export const LEG_FAULTS: ScenarioId[] = ['ankle-in', 'ankle-out', 'toe-push', 'knees-in']
+
+/** Skate geometry for the chosen wheels, in metres. */
+export interface Geo {
+  kind: SkateKind
+  setup: WheelSetup
+  wheelX: number[]
+  wheelR: number
+  frameTop: number
+  insoleY: number
+  /** Ankle joint above the wheel contact line when the skate is flat. */
+  ankleHeight: number
+}
+
+/**
+ * Wheels sit 3 mm apart, centred under the boot. Speed frames clear the wheels by
+ * about 18 mm; urban frames and soles sit a little higher off the wheel.
+ */
+export function geoFor(setup: WheelSetup, kind: SkateKind): Geo {
+  const { count, d } = WHEELS[setup]
+  const pitch = (d + 3) / 1000
+  const wheelX = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * pitch)
+  const frameTop = d / 1000 + (kind === 'urban' ? 0.022 : 0.018)
+  const insoleY = frameTop + (kind === 'urban' ? 0.018 : 0.013)
+  return { kind, setup, wheelX, wheelR: d / 2000, frameTop, insoleY, ankleHeight: insoleY + 0.074 }
+}
+
+export const DEFAULT_GEO = geoFor('4x110', 'speed')
 
 export type Vec3 = [number, number, number]
 export type LegPhase = 'Set-down' | 'Glide' | 'Push' | 'Recovery'
@@ -61,8 +96,6 @@ export const BODY = {
   shoulderHalfWidth: 0.19,
   upperArm: 0.3,
   forearm: 0.27,
-  /** Ankle joint above the wheel contact line when the skate is flat. */
-  ankleHeight: 0.205,
   /** Ankle sits behind the frame centre. */
   ankleBack: 0.07,
 } as const
@@ -421,7 +454,6 @@ export interface Pose {
 }
 
 const DEG = Math.PI / 180
-const WHEEL_X = [-0.155, -0.052, 0.052, 0.155]
 
 export function legPhase(scn: Scenario, p: number): { phase: LegPhase; push: number } {
   const pp = ((p % 1) + 1) % 1
@@ -463,7 +495,7 @@ const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2])
 const norm = (a: Vec3): Vec3 => scale(a, 1 / (len(a) || 1))
 
-function skatePose(scn: Scenario, track: LegTrack, s: 1 | -1, p: number): SkatePose {
+function skatePose(scn: Scenario, track: LegTrack, s: 1 | -1, p: number, geo: Geo): SkatePose {
   const x = sample(track.x, p)
   const zRaw = sample(track.z, p)
   const z = scn.signedZ ? zRaw : s * zRaw
@@ -474,7 +506,7 @@ function skatePose(scn: Scenario, track: LegTrack, s: 1 | -1, p: number): SkateP
   // Toe-out turns the right skate toward +z; inside edge tilts its top toward the body.
   const rot = rotation(-s * yawDeg * DEG, pitchDeg * DEG, -s * rollDeg * DEG)
   // Keep the lowest wheel on the ground (a pitched skate pivots on its end wheel).
-  const minY = Math.min(...WHEEL_X.map((wx) => apply(rot, [wx, 0, 0])[1]))
+  const minY = Math.min(...geo.wheelX.map((wx) => apply(rot, [wx, 0, 0])[1]))
   const onGround = lift < 0.004
   const y = (onGround ? 0 : lift) - minY
   return { contact: [x, y, z], yawDeg, rollDeg, pitchDeg, rot, onGround }
@@ -497,15 +529,32 @@ function angleAt(a: Vec3, joint: Vec3, b: Vec3): number {
   return Math.acos(Math.min(1, Math.max(-1, dot(u, v)))) / DEG
 }
 
-export function pose(scenarioId: ScenarioId, t: number, arms: 'swing' | 'back' = 'swing'): Pose {
-  const scn = SCENARIOS[scenarioId]
+export interface PoseOptions {
+  /** 0 = arms swinging, 1 = hands on the back; values between blend the two. */
+  arms?: number
+  geo?: Geo
+  /** Which skate a leg fault applies to. */
+  side?: FaultSide
+}
+
+export function pose(scenarioId: ScenarioId, t: number, opts: PoseOptions = {}): Pose {
+  const geo = opts.geo ?? DEFAULT_GEO
+  const armsBlend = Math.min(1, Math.max(0, opts.arms ?? 0))
+  const side = opts.side ?? 'both'
+  const base = SCENARIOS[scenarioId]
+  // Urban skating is more upright than a speed tuck.
+  const scn: Scenario = geo.kind === 'urban' ? { ...base, hipHeight: base.hipHeight + 0.05, trunk: base.trunk + 12 } : base
+  const legFault = LEG_FAULTS.includes(scenarioId)
+  const faulty = (s: 'L' | 'R') => !legFault || side === 'both' || side === s
+  const trackR = faulty('R') ? scn.right : SCENARIOS.good.right
+  const trackL = faulty('L') ? scn.left : SCENARIOS.good.left
   const tt = ((t % 1) + 1) % 1
   const pR = tt
   const pL = tt + 0.5
-  const skR = skatePose(scn, scn.right, 1, pR)
-  const skL = skatePose(scn, scn.left, -1, pL)
+  const skR = skatePose(scn, trackR, 1, pR, geo)
+  const skL = skatePose(scn, trackL, -1, pL, geo)
 
-  const ankleOf = (sk: SkatePose): Vec3 => add(sk.contact, apply(sk.rot, [-BODY.ankleBack, BODY.ankleHeight, 0]))
+  const ankleOf = (sk: SkatePose): Vec3 => add(sk.contact, apply(sk.rot, [-BODY.ankleBack, geo.ankleHeight, 0]))
   const aR = ankleOf(skR)
   const aL = ankleOf(skL)
 
@@ -518,13 +567,12 @@ export function pose(scenarioId: ScenarioId, t: number, arms: 'swing' | 'back' =
   const pelvisX = scn.hipBack
   const hipOff = (s: 1 | -1): Vec3 => [Math.sin(yaw) * s * BODY.hipHalfWidth, 0, Math.cos(yaw) * s * BODY.hipHalfWidth]
 
-  // Lower the pelvis if a grounded skate would be out of reach.
+  // Lower the pelvis if either skate would be out of reach (a recovering foot can swing far out).
   const reach = (BODY.thigh + BODY.shank) * 0.985
-  for (const [a, s, sk] of [
-    [aR, 1, skR],
-    [aL, -1, skL],
+  for (const [a, s] of [
+    [aR, 1],
+    [aL, -1],
   ] as const) {
-    if (!sk.onGround) continue
     const h = add([pelvisX, 0, sway], hipOff(s))
     const dx = a[0] - h[0]
     const dz = a[2] - h[2]
@@ -538,7 +586,8 @@ export function pose(scenarioId: ScenarioId, t: number, arms: 'swing' | 'back' =
     const s = side === 'R' ? 1 : -1
     const hip = add(pelvis, hipOff(s))
     // Knee points along the skate, rotated inward when knees fall in.
-    const poleYaw = (-s * sk.yawDeg + s * scn.kneeIn) * DEG
+    const kneeIn = faulty(side) ? scn.kneeIn : 0
+    const poleYaw = (-s * sk.yawDeg + s * kneeIn) * DEG
     const pole: Vec3 = [Math.cos(poleYaw), 0.25, -Math.sin(poleYaw) - s * 0.05]
     const knee = solveKnee(hip, ankle, BODY.thigh, BODY.shank, pole)
     const shank = norm(sub(knee, ankle))
@@ -574,29 +623,37 @@ export function pose(scenarioId: ScenarioId, t: number, arms: 'swing' | 'back' =
   const chest = add(pelvis, scale(dir, BODY.torso))
   const up: Vec3 = scn.lean ? [0, Math.cos(lean), -Math.sin(lean)] : [0, 1, 0]
   const head = add(chest, add(scale(dir, 0.13), scale(up, 0.08)))
-  const side: Vec3 = [Math.sin(yaw), 0, Math.cos(yaw)]
-  const shoulders: [Vec3, Vec3] = [add(chest, scale(side, -BODY.shoulderHalfWidth)), add(chest, scale(side, BODY.shoulderHalfWidth))]
+  const side3: Vec3 = [Math.sin(yaw), 0, Math.cos(yaw)]
+  const shoulders: [Vec3, Vec3] = [add(chest, scale(side3, -BODY.shoulderHalfWidth)), add(chest, scale(side3, BODY.shoulderHalfWidth))]
 
   const elbows: [Vec3, Vec3] = [shoulders[0], shoulders[1]]
   const hands: [Vec3, Vec3] = [shoulders[0], shoulders[1]]
   for (const i of [0, 1] as const) {
     const s = i === 0 ? -1 : 1
-    if (arms === 'back') {
-      const hand = add(add(pelvis, scale(dir, 0.16)), add(scale(up, 0.12), scale(side, s * 0.04)))
-      const pole = add(scale(side, s), scale(up, 0.6))
+    // Hands resting on the lower back.
+    const backHand = add(add(pelvis, scale(dir, 0.16)), add(scale(up, 0.12), scale(side3, s * 0.04)))
+    const backPole = add(scale(side3, s), scale(up, 0.6))
+    // Contralateral swing: the right arm comes forward while the left leg pushes.
+    const phase = s === 1 ? tt - 0.1 : tt - 0.6
+    const swing = (-10 + 55 * Math.cos(2 * Math.PI * phase)) * DEG
+    const across = Math.max(0, Math.sin(swing)) * 0.35
+    const upper = norm([Math.sin(swing), -Math.cos(swing), s * 0.12 - s * across])
+    const swingElbow = add(shoulders[i], scale(upper, BODY.upperArm))
+    const bend = (25 + 20 * Math.max(0, Math.sin(swing))) * DEG
+    const fore = norm([Math.sin(swing + bend), -Math.cos(swing + bend), s * 0.05 - s * across])
+    const swingHand = add(swingElbow, scale(fore, BODY.forearm))
+    if (armsBlend <= 0) {
+      elbows[i] = swingElbow
+      hands[i] = swingHand
+    } else {
+      // Blend the hand target, then re-solve the elbow so the arm keeps its length.
+      const e = armsBlend * armsBlend * (3 - 2 * armsBlend)
+      const hand = add(scale(swingHand, 1 - e), scale(backHand, e))
+      const mid = scale(add(shoulders[i], swingHand), 0.5)
+      const swingPole = norm(sub(swingElbow, mid))
+      const pole = add(scale(swingPole, 1 - e), scale(norm(backPole), e))
       elbows[i] = solveKnee(shoulders[i], hand, BODY.upperArm, BODY.forearm, pole)
       hands[i] = hand
-    } else {
-      // Contralateral swing: the right arm comes forward while the left leg pushes.
-      const phase = s === 1 ? tt - 0.1 : tt - 0.6
-      const swing = (-10 + 55 * Math.cos(2 * Math.PI * phase)) * DEG
-      const across = Math.max(0, Math.sin(swing)) * 0.35
-      const upper = norm([Math.sin(swing), -Math.cos(swing), s * 0.12 - s * across])
-      const elbow = add(shoulders[i], scale(upper, BODY.upperArm))
-      const bend = (25 + 20 * Math.max(0, Math.sin(swing))) * DEG
-      const fore = norm([Math.sin(swing + bend), -Math.cos(swing + bend), s * 0.05 - s * across])
-      elbows[i] = elbow
-      hands[i] = add(elbow, scale(fore, BODY.forearm))
     }
   }
 
