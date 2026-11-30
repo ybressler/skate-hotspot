@@ -169,7 +169,7 @@ a {
   display: inline-grid;
   place-items: center;
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
 }
 
 .example-bar {
@@ -502,11 +502,11 @@ a {
 }
 .seg.is-on[data-sev='2'] {
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
 }
 .seg.is-on[data-sev='3'] {
   background: var(--heat-3);
-  color: #fff;
+  color: var(--panel);
 }
 
 .input {
@@ -536,7 +536,7 @@ a {
   top: 10px;
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   pointer-events: none;
 }
 .input-err {
@@ -616,7 +616,7 @@ select.input {
 .count {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .count.is-done {
@@ -657,7 +657,7 @@ select.input {
   font-size: var(--step--2);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-3);
+  color: var(--text-2);
   font-weight: 600;
 }
 .size-card dd {
@@ -786,7 +786,7 @@ input[type='range'] {
   display: flex;
   justify-content: space-between;
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   margin-top: -2px;
 }
 .gauge-value b {
@@ -846,12 +846,12 @@ input[type='range'] {
   display: inline-grid;
   place-items: center;
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
   padding-inline: 4px;
 }
 .sheet-hint {
   font-size: var(--step--1);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .sheet-main {
   border-radius: var(--r-2);
@@ -1065,7 +1065,7 @@ input[type='range'] {
   font-family: var(--font-data);
   font-weight: 400;
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .both-main {
   display: grid;
@@ -1086,11 +1086,11 @@ input[type='range'] {
   color: var(--cobalt-ink);
 }
 .both-empty {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--step--1);
 }
 .both-go {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--step-1);
 }
 
@@ -1182,7 +1182,7 @@ input[type='range'] {
   text-transform: none;
   letter-spacing: 0;
   font-weight: 400;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .editor-foot {
   display: flex;
@@ -1195,7 +1195,7 @@ input[type='range'] {
   text-transform: uppercase;
   letter-spacing: 0.09em;
   font-weight: 700;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .eyebrow-cobalt {
   color: var(--cobalt-ink);
@@ -1318,7 +1318,7 @@ input[type='range'] {
 .log-side {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .steps {
@@ -1333,7 +1333,7 @@ input[type='range'] {
 .steps li::marker {
   font-family: var(--font-data);
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .meta {
   display: flex;
@@ -1353,6 +1353,12 @@ input[type='range'] {
   background: var(--cobalt);
   color: var(--panel);
   border-color: var(--cobalt);
+}
+.next .caution {
+  /* On the cobalt wash the warning colour is too faint; state is carried by the bar instead. */
+  color: var(--text);
+  border-left: 3px solid var(--warn);
+  padding-left: var(--space-3);
 }
 .caution {
   font-size: var(--step--1);
@@ -1379,11 +1385,11 @@ input[type='range'] {
 }
 .conf-strong {
   background: var(--heat-3);
-  color: #fff;
+  color: var(--panel);
 }
 .conf-likely {
   background: var(--heat-2);
-  color: #fff;
+  color: #1b1200;
 }
 .conf-possible {
   background: var(--warn-wash);
@@ -1422,7 +1428,7 @@ input[type='range'] {
 .finding-rank {
   font-family: var(--font-data);
   font-size: var(--step--1);
-  color: var(--text-3);
+  color: var(--text-2);
   width: 1.4em;
   text-align: center;
 }
@@ -1495,7 +1501,7 @@ input[type='range'] {
 }
 .w-for {
   background: var(--heat-wash);
-  color: var(--heat-3);
+  color: var(--danger);
 }
 .w-against {
   background: var(--ok-wash);
@@ -1592,7 +1598,7 @@ input[type='range'] {
 }
 .plan-for {
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .empty {
@@ -1618,7 +1624,7 @@ input[type='range'] {
 
 .fineprint {
   font-size: var(--step--2);
-  color: var(--text-3);
+  color: var(--text-2);
   line-height: 1.5;
   max-width: 60ch;
 }
