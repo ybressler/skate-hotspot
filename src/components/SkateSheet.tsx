@@ -91,6 +91,10 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
     }
   }
   const show3d = useSettled(mode === '3d') && mode === '3d'
+  // Once shown, the 3D view stays mounted (hidden) while the drawing is up, so switching
+  // back is instant instead of rebuilding the renderer, lights and shaders.
+  const [kept3d, setKept3d] = useState(false)
+  if (show3d && !kept3d) setKept3d(true)
   const [listOpen, setListOpen] = useState(false)
   const mainRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
@@ -160,7 +164,7 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
 
       <div
         ref={mainRef}
-        className="sheet-main"
+        className={`sheet-main${mode === '3d' ? ' is-3d' : ''}`}
         id="sheet-main"
         role="tabpanel"
         aria-labelledby={`tab-${view}`}
@@ -169,13 +173,21 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
           if (mode === 'drawing' && !(e.target as Element).closest('.dw-zone.is-interactive')) onDeselect()
         }}
       >
-        {show3d ? (
-          <Suspense fallback={render(view, false)}>
-            <Skate3D model={model} wheels={model.layout.setup} marks={marks} selected={selected} view={view} onZone={onZone} onDeselect={onDeselect} />
+        {kept3d && (
+          <Suspense fallback={mode === '3d' && render(view, false)}>
+            <Skate3D
+              active={mode === '3d'}
+              model={model}
+              wheels={model.layout.setup}
+              marks={marks}
+              selected={selected}
+              view={view}
+              onZone={onZone}
+              onDeselect={onDeselect}
+            />
           </Suspense>
-        ) : (
-          render(view, false)
         )}
+        {(!kept3d || mode === 'drawing') && render(view, false)}
       </div>
 
       {(editor || notice) && (

@@ -1,16 +1,11 @@
 /* 3D marking view: the skate, with each spot as a real button laid over it. */
 .s3d {
   position: relative;
-  height: clamp(300px, 42vw, 500px);
-  max-height: 56vh;
+  /* The stage (.sheet-main.is-3d) sets the height. */
+  height: 100%;
   background:
     radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--dw-paper) 70%, var(--ice-2)) 0%, var(--dw-paper) 70%);
   overflow: hidden;
-}
-@media (max-width: 600px) {
-  .s3d {
-    height: 340px;
-  }
 }
 .s3d-canvas {
   position: absolute;

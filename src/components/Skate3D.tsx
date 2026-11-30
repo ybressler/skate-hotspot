@@ -12,6 +12,8 @@ import { lowPower } from '../motion/lowPower'
 import './skate3d.css'
 
 interface Props {
+  /** False while the drawing is shown instead: the view stays built but hidden and draws nothing. */
+  active?: boolean
   model: SkateModel
   wheels: WheelSetup
   marks: PainMark[]
@@ -72,10 +74,11 @@ interface Spot {
 interface Engine {
   setSkate: (geo: Geo, s: 1 | -1) => void
   setView: (v: ViewId) => void
+  setActive: (on: boolean) => void
   refresh: () => void
 }
 
-export default function Skate3D({ model, wheels, marks, selected, view, onZone, onDeselect }: Props) {
+export default function Skate3D({ active = true, model, wheels, marks, selected, view, onZone, onDeselect }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<Engine | null>(null)
@@ -149,6 +152,8 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     let spots: Spot[] = []
     // Nothing is drawn until the shaders are compiled, so the first frame doesn't stall the page.
     let ready = false
+    // While hidden behind the drawing nothing is drawn; the next frame waits until it's shown.
+    let shown = true
     let raf = 0
     let tween: { from: THREE.Vector3; to: THREE.Vector3; k: number } | undefined
     const coarse = window.matchMedia('(pointer: coarse)')
@@ -233,7 +238,7 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
       if (tween || moving) raf = requestAnimationFrame(frame)
     }
     const kick = () => {
-      if (!raf) raf = requestAnimationFrame(frame)
+      if (!raf && shown) raf = requestAnimationFrame(frame)
     }
     controls.addEventListener('change', kick)
 
@@ -298,8 +303,23 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
           })
       },
       setView: (v) => {
-        tween = { from: camera.position.clone().sub(TARGET).normalize(), to: presetDir(v, side), k: 0 }
-        kick()
+        if (shown) {
+          tween = { from: camera.position.clone().sub(TARGET).normalize(), to: presetDir(v, side), k: 0 }
+          kick()
+          return
+        }
+        // Hidden: no one would see the swing, so be at the new preset when shown.
+        tween = undefined
+        camera.position.copy(TARGET).addScaledVector(presetDir(v, side, dir), DIST)
+        controls.update()
+      },
+      setActive: (on) => {
+        shown = on
+        if (on) resize()
+        else {
+          cancelAnimationFrame(raf)
+          raf = 0
+        }
       },
       refresh: () => {
         // Class names and labels change with marks; zone order never does.
@@ -327,6 +347,7 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
     }
   }, [])
 
+  useEffect(() => engineRef.current?.setActive(active), [active])
   useEffect(() => engineRef.current?.setSkate(geoFor(wheels, model.kind), s), [s, wheels, model.kind])
   useEffect(() => engineRef.current?.setView(view), [view])
   // Marks change the buttons; reposition them on the next frame.
@@ -335,7 +356,7 @@ export default function Skate3D({ model, wheels, marks, selected, view, onZone, 
   const byZone = new Map(marks.map((m) => [m.zone, m]))
 
   return (
-    <div className="s3d" ref={hostRef}>
+    <div className="s3d" ref={hostRef} hidden={!active}>
       {failed && <p className="s3d-fallback">3D needs WebGL, which is turned off here. Switch to the drawing.</p>}
       <div className="s3d-layer" ref={layerRef}>
         {ZONES.map((z) => {

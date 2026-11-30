@@ -905,6 +905,23 @@ input[type='range'] {
   height: auto;
   max-height: 56vh;
 }
+/*
+ * In 3D mode the stage has a fixed height, and the drawing that shows while 3D loads fills
+ * the same box, so nothing below it moves when the 3D view takes over.
+ */
+.sheet-main.is-3d {
+  height: clamp(300px, 42vw, 500px);
+  max-height: 56vh;
+}
+.sheet-main.is-3d .dw {
+  height: 100%;
+  max-height: none;
+}
+@media (max-width: 600px) {
+  .sheet-main.is-3d {
+    height: 340px;
+  }
+}
 .sheet-note {
   font-size: var(--step--1);
   color: var(--text-2);
