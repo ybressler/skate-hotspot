@@ -26,7 +26,9 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `npx vite build --logLevel error && npx vite preview --port ${PORT} --strictPort`,
+    // The same build that goes live (Pages mode, with its Content Security Policy), so a
+    // CSP violation shows up as a console error and fails the suite.
+    command: `npx vite build --mode pages --base=./ --logLevel error && npx vite preview --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     stdout: 'ignore',
     // Always build and serve fresh: reusing a running server can test a stale build.
