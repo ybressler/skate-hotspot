@@ -22,6 +22,9 @@ import './contribute.css'
 
 const NO_CONSENT = { shareAnonymously: false, ageOver16: false, notMedical: false }
 
+/** The public build counts visits with Cloudflare Web Analytics when it has a site token. */
+const COUNTS_VISITS = /^[0-9a-f]{32}$/.test(String(import.meta.env.VITE_CF_BEACON_TOKEN ?? ''))
+
 type SubmitState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'done'; id: string } | { kind: 'error'; message: string }
 
 /** Share where it hurts and why, so the rules can be checked against real outcomes. */
@@ -280,8 +283,9 @@ export default function ContributeView({ session }: { session: SessionState }) {
               Share it
             </h2>
             <p className="note">
-              Your contribution is stored without your name or email, linked to an opaque account id so only you can change or
-              delete it. The owner of this page can read it. Measurements are rounded and dates are kept to the month.
+              {store?.kind === 'http'
+                ? 'Your contribution is stored without your name or email, linked to a random id kept in this browser so only you can change or delete it from here. The site owner can read it. Measurements are rounded and dates are kept to the month.'
+                : 'Your contribution is stored without your name or email, linked to an opaque account id so only you can change or delete it. The owner of this page can read it. Measurements are rounded and dates are kept to the month.'}
             </p>
             <div className="contrib-checks">
               <Check id="c-anon" checked={consent.shareAnonymously} onChange={(v) => setConsent((c) => ({ ...c, shareAnonymously: v }))}>
@@ -335,6 +339,25 @@ export default function ContributeView({ session }: { session: SessionState }) {
               <pre>{JSON.stringify(checked.ok ? checked.value : preview, null, 2)}</pre>
             </details>
           </section>
+
+          {(store?.kind === 'http' || COUNTS_VISITS) && (
+            <section className="contrib-card" aria-labelledby="c-privacy">
+              <h2 className="h-section" id="c-privacy">
+                Privacy
+              </h2>
+              <ul className="contrib-facts">
+                {store?.kind === 'http' && (
+                  <>
+                    <li>Contributions go to a database the site owner runs on Cloudflare, and only the owner reads them.</li>
+                    <li>No account, name or email. This browser keeps a random id so you can see and delete your own entries.</li>
+                    <li>Your IP address isn’t stored. It is only used, scrambled with a key that changes daily, to slow down floods.</li>
+                    <li>To withdraw an entry, delete it in the list below. Clearing this site’s data loses the link to your entries.</li>
+                  </>
+                )}
+                {COUNTS_VISITS && <li>Visits are counted anonymously by Cloudflare Web Analytics, with no cookies and no personal data.</li>}
+              </ul>
+            </section>
+          )}
 
           <section className="contrib-card" aria-labelledby="c-mine">
             <h2 className="h-section" id="c-mine">

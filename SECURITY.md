@@ -4,8 +4,8 @@ This repository is public, so it contains code and documentation only.
 
 ## What never goes in this repo
 
-- **Secrets of any kind:** API keys, tokens, passwords, private keys, `.env` files. The app has no secrets. `VITE_` variables are compiled into the public JavaScript bundle, so they must only hold public values such as `VITE_COLLECT_URL`. See `.env.example`.
-- **Contributed data:** submissions people make through the Contribute page, including exports (`skate-hotspot-contributions*.json`). They live in the published page's database on claude.ai. Only contributors (their own entries) and the page owner can read them, and they are never committed here.
+- **Secrets of any kind:** API keys, tokens, passwords, private keys, `.env` files. The app and the collection server have no secrets. `VITE_` variables are compiled into the public JavaScript bundle, so they must only hold public values such as `VITE_COLLECT_URL` and `VITE_CF_BEACON_TOKEN`. In CI they come from the repository's Actions **variables** (`COLLECT_URL`, `CF_BEACON_TOKEN`). The D1 `database_id` in `worker/wrangler.jsonc` is an identifier, not a secret. Deploying the Worker uses `wrangler login` on the owner's machine; no Cloudflare token is stored in the repo or in GitHub. See `.env.example`.
+- **Contributed data:** submissions people make through the Contribute page, including exports (`skate-hotspot-contributions*.json`, `data-exports/`). On skaterpain.com they live in the collection server's D1 database on Cloudflare; on the claude.ai page, in that page's database. Only contributors (their own entries) and the owner can read them, and they are never committed here.
 - **Real people's fittings:** test fixtures and examples use made-up skaters only.
 
 These rules are enforced by:
@@ -16,8 +16,8 @@ These rules are enforced by:
 
 ## How the site is hardened
 
-- **Content Security Policy** on the public build (`build/delivery.ts`): scripts, styles, fonts and requests only from the site itself, plus the `VITE_COLLECT_URL` origin when one is set. No inline scripts, no `eval`, no plugins, no form posts, and `base-uri` is locked. GitHub Pages can't send headers, so the policy is a `<meta>` tag. That means `frame-ancestors` (clickjacking) can't be set; the page has no actions worth framing.
-- **No third parties:** fonts are self-hosted, and there are no analytics, trackers or CDNs. The referrer policy is `strict-origin-when-cross-origin`.
+- **Content Security Policy** on the public build (`build/delivery.ts`): scripts, styles, fonts and requests only from the site itself, plus the `VITE_COLLECT_URL` origin when one is set, and Cloudflare Web Analytics' script and reporting origins when its token is set. No inline scripts, no `eval`, no plugins, no form posts, and `base-uri` is locked. GitHub Pages can't send headers, so the policy is a `<meta>` tag. That means `frame-ancestors` (clickjacking) can't be set; the page has no actions worth framing.
+- **Few third parties:** fonts are self-hosted and there are no trackers or CDNs. The one exception is Cloudflare Web Analytics, added only when `CF_BEACON_TOKEN` is set: it counts visits anonymously, with no cookies and no personal data. The referrer policy is `strict-origin-when-cross-origin`.
 - **Untrusted input is rebuilt, not trusted:**
   - a saved session from `localStorage` is rebuilt field by field (`src/state/sanitize.ts`);
   - contributions are validated on every read and write (`src/data/validate.ts`);
@@ -30,6 +30,18 @@ These rules are enforced by:
   - CodeQL scans the code and workflows;
   - Dependabot waits 7 days before proposing a new release.
 - **Deploys** happen only after CI passes on a push to `main` in this repository, never for a pull request.
+
+## The collection server (`worker/`)
+
+A Cloudflare Worker with a D1 database, serving the HTTP contract in DATA.md.
+
+- **Who can call it:** CORS and an `Origin` check allow only `https://skaterpain.com`. Requests from other sites, or without an origin, get `403`. Localhost is allowed only with the explicit `DEV_ALLOW_LOCALHOST` development flag.
+- **Whose entries:** each browser keeps a random contributor token. The server stores only its SHA-256, compares it in constant time, and answers `404` for entries that aren't yours.
+- **What it accepts:** JSON only, at most 32 KB, validated with the app's own validator. Anything the validator would drop or change (unknown fields, unrounded measurements) is refused with `422`. Each contributor can keep at most 40 entries.
+- **What it keeps:** the validated submission, its id, month and rule version. No IP addresses, no exact timestamps.
+- **Abuse:** per-visitor rate limits (6 writes and 60 reads a minute), keyed by a hash of the address salted with the day. The hash isn't stored. Query strings, which carry the contributor token, are redacted from Workers logs and traces.
+- **Responses:** `nosniff`, `no-store`, `default-src 'none'`, and error bodies that only name the kind of error.
+- **No bot check yet:** Cloudflare Turnstile would need a script from `challenges.cloudflare.com` on every visit and CSP exceptions, so it's left out for now. If spam appears, add Turnstile to the Contribute form, verify its token in the Worker with a secret set by `wrangler secret put TURNSTILE_SECRET`, and add its origins to the CSP.
 
 ## If a secret is committed by mistake
 

@@ -18,7 +18,7 @@ Every push to `main` runs CI (`.github/workflows/ci.yml`). When CI passes, `.git
 
 The Pages build (`vite build --mode pages`) also gets what GitHub Pages can't send as headers, from `build/delivery.ts`: a strict Content Security Policy and a referrer policy as `<meta>` tags, plus preloads for the two fonts above the fold. Fonts are self-hosted (`src/styles/fonts.css`), so the site makes no third-party requests. The UI tests run against this same build, so anything the policy blocks fails CI. `public/` holds the link-preview image, icons, web manifest, `robots.txt`, `sitemap.xml`, a `404.html` that sends visitors home, and `/.well-known/security.txt`. That file has an `Expires` date of 2027-11-29, so renew it before then.
 
-On the public site, contributions are saved only on the visitor's device, because there is no shared database there. To collect them centrally, build with `VITE_COLLECT_URL` pointing at an endpoint that implements the HTTP contract in DATA.md. The claude.ai page uses its own database instead.
+Contributions from the public site go to the collection server in `worker/`, a Cloudflare Worker with a D1 database. The Pages build points at it through the repository variable `COLLECT_URL`; without it, contributions stay on the visitor's device. Deploy the Worker with `npm run worker:deploy` (after `npx wrangler login`), check it with `npm run worker:smoke` (local) or `SMOKE_URL=… npm --prefix worker run smoke` (live), and download everything with `npm run export`. Visits are counted anonymously by Cloudflare Web Analytics, with no cookies or personal data, when the repository variable `CF_BEACON_TOKEN` is set. The claude.ai page uses its own database instead.
 
 ## Running it
 

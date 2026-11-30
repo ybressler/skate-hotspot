@@ -45,8 +45,23 @@ jobs:
       - run: npm ci
       - name: Build for skaterpain.com
         run: npm run build:pages
+        env:
+          # Public values from the repository's Actions variables (not secrets):
+          # the collection server's address and the Web Analytics site token.
+          # Unset, the site saves contributions on the device and counts nothing.
+          VITE_COLLECT_URL: ${{ vars.COLLECT_URL }}
+          VITE_CF_BEACON_TOKEN: ${{ vars.CF_BEACON_TOKEN }}
       - name: Check the build carries its security policy
-        run: grep -q 'http-equiv="Content-Security-Policy"' dist/index.html
+        env:
+          COLLECT_URL: ${{ vars.COLLECT_URL }}
+        run: |
+          csp=$(grep -o 'http-equiv="Content-Security-Policy" content="[^"]*"' dist/index.html)
+          test -n "$csp"
+          # When a collection server is set, the policy must let the site reach it.
+          if [ -n "$COLLECT_URL" ]; then
+            origin=$(node -p 'new URL(process.env.COLLECT_URL).origin')
+            printf '%s' "$csp" | grep -qF " $origin"
+          fi
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist

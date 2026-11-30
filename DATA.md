@@ -30,14 +30,14 @@ Names, emails, phone numbers, account handles, exact dates, location, device or 
 
 ## Privacy decisions
 
-- **Rounding.** Foot length is rounded to 5 mm, one Bont size step, and width to 2 mm. Frame offsets are rounded to 0.5 mm, the precision the app recommends anyway.
+- **Rounding.** Foot length is rounded to 5 mm, one Bont size step, and width to 2 mm. Frame offsets are rounded to 0.5 mm, the precision the app recommends anyway. The validator rounds too, so the collection server refuses anything more precise.
 - **Month only.** `createdMonth` and outcome months are kept to `YYYY-MM`.
 - **Note scrubbing.** `scrubNote()` replaces emails, links, @handles and digit runs of 7 or more (phone numbers) with `[removed]` before sharing. The form shows a warning when it will remove something. Short numbers like "265 mm" are kept.
 - **Linked, not named.** In the claude.ai page, each contributor's entries sit in one document keyed by an opaque account id. That id is what lets a person see, update and delete only their own entries. The page never stores a name or email, and it doesn't declare the `profile` or `email` scopes, so the page can't resolve ids to people. This is pseudonymous, not anonymous: the form says plainly that the page owner can read entries.
 - **Transparency.** The form shows the exact JSON that will be sent, live, before anything is shared.
 - **Shared data is untrusted.** Every entry read back from storage is validated again before it is shown or counted, and all of it is rendered as text.
 
-### Consent text (version 1)
+### Consent text (version 2)
 
 The person must tick all three:
 
@@ -45,16 +45,21 @@ The person must tick all three:
 2. I'm 16 or older
 3. I understand this is a fitting aid, not medical advice
 
-Above the boxes: "Your contribution is stored without your name or email, linked to an opaque account id so only you can change or delete it. The owner of this page can read it. Measurements are rounded and dates are kept to the month."
+Above the boxes, depending on where the entry goes:
 
-If the wording changes, bump `CONSENT_VERSION` in `schema.ts`.
+- **Collection server** (skaterpain.com): "Your contribution is stored without your name or email, linked to a random id kept in this browser so only you can change or delete it from here. The site owner can read it. Measurements are rounded and dates are kept to the month."
+- **Elsewhere** (the claude.ai page, this device): "Your contribution is stored without your name or email, linked to an opaque account id so only you can change or delete it. The owner of this page can read it. Measurements are rounded and dates are kept to the month."
+
+Version 1 had only the second wording. If the wording changes, bump `CONSENT_VERSION` in `schema.ts`.
+
+On the collection server, the Contribute page also shows a short **Privacy** card: what is stored and by whom, that the IP address isn't kept, and how to withdraw. When Web Analytics is on, it adds that visits are counted anonymously by Cloudflare.
 
 ## Where it is stored
 
 `connectStore()` in `src/data/store.ts` picks the first that works:
 
 1. **claude.ai shared database** (`stores/artifactDb.ts`), used when the page runs as a claude.ai artifact and the viewer is signed in.
-2. **Self-hosted endpoint** (`stores/http.ts`), used when `VITE_COLLECT_URL` is set at build time.
+2. **Collection server** (`stores/http.ts`), used when `VITE_COLLECT_URL` is set at build time. skaterpain.com uses the Worker in `worker/`.
 3. **This browser** (`stores/local.ts`), used otherwise, for example in `npm run dev`. The UI says "Saved on this device only".
 
 All three implement the same `ContributionStore` interface, so the form doesn't care which one it has.
@@ -92,9 +97,23 @@ To collect from other people, share the page with **Contributor** access, or org
 
 `self` is a rule, not encryption. Whoever can publish the page could later publish looser rules or different code and read what's stored. That's true of any server, and the form's wording ("the owner of this page can read it") doesn't promise more.
 
-### Self-hosted endpoint
+### Collection server (`worker/`)
 
-Set `VITE_COLLECT_URL=https://your.server/api` at build time. It must be `https://`, or `http://localhost` for development, with no username, password, query or fragment. The public build's Content Security Policy allows `fetch` to that origin and no other. The contributor id is a random token the browser keeps in `localStorage`. It isn't derived from anything about the person.
+skaterpain.com sends contributions to `skaterpain-collect`, a Cloudflare Worker with a D1 database named `skaterpain`. The Pages build reads its address from the repository's Actions variable `COLLECT_URL`.
+
+What it stores, one row per submission (`worker/migrations/0001_init.sql`): a server-made id, the SHA-256 of the contributor token, the month, schema and rule versions, and the validated submission as JSON. No IP address, no exact time.
+
+| Command | What it does |
+|---|---|
+| `npm run worker:smoke` | Runs the Worker on `wrangler dev` with a local D1 and checks submit, list, outcomes and withdraw |
+| `SMOKE_URL=https://… npm --prefix worker run smoke` | The same checks against the live Worker; the test entry is withdrawn at the end |
+| `npm run worker:deploy` | Applies D1 migrations and deploys (needs `npx wrangler login`) |
+| `npm run export` | Downloads everything to `data-exports/` (gitignored) as the app's JSON export shape plus a CSV; spreadsheet formulas in notes are defused |
+| `npm run worker:dev` | Local server for `npm run dev` with `VITE_COLLECT_URL=http://localhost:8787` |
+
+Limits: 6 writes and 60 reads a minute per visitor (approximate, per Cloudflare location), 32 KB per request, 40 entries per contributor. The server also answers `GET /stats` with the total count and nothing else. Security details are in SECURITY.md.
+
+Any server can implement the same contract. Set `VITE_COLLECT_URL=https://your.server/api` at build time. It must be `https://`, or `http://localhost` for development, with no username, password, query or fragment. The public build's Content Security Policy allows `fetch` to that origin and no other. The contributor id is a random token the browser keeps in `localStorage`. It isn't derived from anything about the person.
 
 The client sends no cookies (`credentials: 'omit'`) and no referrer, refuses redirects, and gives up after 15 seconds. It accepts only `application/json` replies under 1 MB, and it validates every entry and id the server returns before showing it.
 
@@ -107,7 +126,7 @@ The client sends no cookies (`credentials: 'omit'`) and no referrer, refuses red
 
 The server should:
 
-- run the same validation (`validateSubmission` can be imported directly in a Node server);
+- run the same validation (`validateSubmission` can be imported directly, as `worker/src/handler.ts` does), and refuse anything it would change;
 - only let a contributor id touch its own entries;
 - never log IP addresses next to submissions;
 - send CORS headers for the page's origin (`https://skaterpain.com`), without `Access-Control-Allow-Credentials`;
