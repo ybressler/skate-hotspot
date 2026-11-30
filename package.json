@@ -14,7 +14,7 @@
     "test:all": "vitest run && playwright test",
     "check:safety": "node scripts/check-repo-safety.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
-    "build:pages": "vite build --base=/skate-hotspot/"
+    "build:pages": "vite build --base=./"
   },
   "dependencies": {
     "react": "^19.3.1",

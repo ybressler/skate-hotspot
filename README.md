@@ -10,11 +10,11 @@ The app has three sections, linked from the header and from the URL hash (`#moti
 - **Motion lab**: a 3D skater in a speed-skating tuck, with live data and pressure hot spots. It simulates the stroke for good form and seven common faults, and shows which form would load your marked spots.
 - **Contribute**: share your marks, your guess at the cause, and whether each change helped. The data has no name or email attached. See [DATA.md](DATA.md).
 
-**Live site:** https://ybressler.github.io/skate-hotspot/
+**Live site:** https://skaterpain.com
 
 ## Deploying
 
-Every push to `main` runs CI (`.github/workflows/ci.yml`). When CI passes, `.github/workflows/pages.yml` builds that exact commit with `npm run build:pages` and publishes it to GitHub Pages. A failing build or test never goes live. To redeploy without a new commit, run the "Deploy site" workflow from the Actions tab.
+Every push to `main` runs CI (`.github/workflows/ci.yml`). When CI passes, `.github/workflows/pages.yml` builds that exact commit with `npm run build:pages` and publishes it to GitHub Pages at `skaterpain.com`. The custom domain is set in the repo's Pages settings, and DNS is at GoDaddy. The build uses relative paths, so it works both at the domain root and at `ybressler.github.io/skate-hotspot`. A failing build or test never goes live. To redeploy without a new commit, run the "Deploy site" workflow from the Actions tab.
 
 On the public site, contributions are saved only on the visitor's device, because there is no shared database there. To collect them centrally, build with `VITE_COLLECT_URL` pointing at an endpoint that implements the HTTP contract in DATA.md. The claude.ai page uses its own database instead.
 
@@ -25,7 +25,7 @@ npm install
 npm run dev           # http://localhost:5173
 npm test              # engine scenario tests (vitest)
 npm run build         # production build in dist/
-npm run build:pages   # production build for ybressler.github.io/skate-hotspot
+npm run build:pages   # production build for skaterpain.com (relative paths)
 npm run build:single  # everything inlined into dist-single/index.html
 ```
 
