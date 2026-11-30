@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { frameOutline } from '../domain/frameShape'
 import { lastOutline } from '../domain/geometry'
 import type { ZoneId } from '../domain/types'
@@ -141,14 +142,26 @@ export function setSkateColors(mats: SkateMaterials, c: SkateColors) {
 
 export interface SkateMesh {
   group: THREE.Group
-  wheels: THREE.Group[]
+  /** The spokes of each wheel, centred on its axle: set rotation.z to turn the wheels. */
+  spokes: THREE.Mesh[]
 }
 
-/** Builds boot, frame and wheels for one skate. Geometries are handed to `track` for disposal. */
+/** Copies of `g` moved to each position, merged into one geometry (one draw call). */
+function mergeAt(g: THREE.BufferGeometry, at: [number, number, number][]): THREE.BufferGeometry {
+  return mergeGeometries(at.map(([x, y, z]) => g.clone().translate(x, y, z)))
+}
+
+/**
+ * Builds boot, frame and wheels for one skate. Geometries are handed to `track` for disposal.
+ * Parts that never move relative to each other share one mesh per material, so a skate costs
+ * about a dozen draw calls rather than fifty. Tyres and hubs are round, so only spokes turn.
+ */
 export function buildSkate(geo: Geo, s: 1 | -1, mats: SkateMaterials, track: (...d: { dispose(): void }[]) => void): SkateMesh {
   const urban = geo.kind === 'urban'
   const shellMat = urban ? mats.plastic : mats.carbon
   const group = new THREE.Group()
+  /** Bolt heads and rivets, all in one mesh. */
+  const boltParts: THREE.BufferGeometry[] = []
 
   /* ---------- boot: plan outline extruded upward, top following the side profile ---------- */
   const outline = lastOutline(FOOT_L, FOOT_W)
@@ -187,12 +200,8 @@ export function buildSkate(geo: Geo, s: 1 | -1, mats: SkateMaterials, track: (..
     const rivetG = new THREE.CylinderGeometry(0.009, 0.009, 0.004, 16)
     rivetG.rotateX(Math.PI / 2)
     const strapG = new THREE.BoxGeometry(0.03, 0.012, FOOT_W * 0.95)
-    track(rivetG, strapG)
-    for (const side of [-1, 1]) {
-      const rivet = new THREE.Mesh(rivetG, mats.bolt)
-      rivet.position.set(0.17 * FOOT_L - BOOT_CENTRE * FOOT_L, geo.insoleY + 0.072, side * FOOT_W * 0.45)
-      group.add(rivet)
-    }
+    track(strapG)
+    for (const side of [-1, 1]) boltParts.push(rivetG.clone().translate(0.17 * FOOT_L - BOOT_CENTRE * FOOT_L, geo.insoleY + 0.072, side * FOOT_W * 0.45))
     const strap = new THREE.Mesh(strapG, mats.hub)
     strap.position.set(0.22 * FOOT_L - BOOT_CENTRE * FOOT_L, geo.insoleY + 0.15, 0)
     strap.rotation.z = -0.5
@@ -228,37 +237,39 @@ export function buildSkate(geo: Geo, s: 1 | -1, mats: SkateMaterials, track: (..
     bevelSize: 0.0007,
     bevelSegments: 1,
   })
-  track(railG)
   const gap = 0.0125 + 0.001 // half the wheel width plus clearance
-  for (const side of [-1, 1]) {
-    const r = new THREE.Mesh(railG, mats.frame)
-    r.position.z = side > 0 ? gap : -gap - RAIL
-    r.castShadow = true
-    group.add(r)
-  }
   const halfMount = urban ? 0.0835 : 0.0975
   const padG = new THREE.BoxGeometry(0.032, 0.008, gap * 2 + RAIL * 2)
   const bossG = new THREE.CylinderGeometry(fo.boss * 0.82, fo.boss * 0.82, 0.003, 24)
   bossG.rotateX(Math.PI / 2)
   const boltG = new THREE.CylinderGeometry(fo.boss * 0.45, fo.boss * 0.45, 0.0025, 6)
   boltG.rotateX(Math.PI / 2)
-  track(padG, bossG, boltG)
-  for (const bx of [-halfMount, halfMount]) {
-    const pad = new THREE.Mesh(padG, mats.frame)
-    pad.position.set(bx, geo.frameTop + 0.002, 0)
-    group.add(pad)
-  }
+  const bosses: [number, number, number][] = []
   for (const [ax, ay] of fo.axles) {
     for (const side of [-1, 1]) {
       const z = side * (gap + RAIL + 0.0015)
-      const bossM = new THREE.Mesh(bossG, mats.frame)
-      bossM.position.set(ax, ay, z)
-      group.add(bossM)
-      const bolt = new THREE.Mesh(boltG, mats.bolt)
-      bolt.position.set(ax, ay, z + side * 0.002)
-      group.add(bolt)
+      bosses.push([ax, ay, z])
+      boltParts.push(boltG.clone().translate(ax, ay, z + side * 0.002))
     }
   }
+  // Rails, mount pads and axle bosses: one aluminium mesh. The rail extrusion is non-indexed, so the rest follow suit.
+  const frameG = mergeGeometries([
+    mergeAt(railG, [
+      [0, 0, gap],
+      [0, 0, -gap - RAIL],
+    ]),
+    mergeAt(padG, [
+      [-halfMount, geo.frameTop + 0.002, 0],
+      [halfMount, geo.frameTop + 0.002, 0],
+    ]).toNonIndexed(),
+    mergeAt(bossG, bosses).toNonIndexed(),
+  ])
+  const frame = new THREE.Mesh(frameG, mats.frame)
+  frame.castShadow = true
+  group.add(frame)
+  const boltsG = mergeGeometries(boltParts)
+  group.add(new THREE.Mesh(boltsG, mats.bolt))
+  track(frameG, boltsG)
 
   /* ---------- wheels: narrow bullet-profile tyres on spoked hubs ---------- */
   const R = geo.wheelR
@@ -275,25 +286,22 @@ export function buildSkate(geo: Geo, s: 1 | -1, mats: SkateMaterials, track: (..
   const hubG = new THREE.CylinderGeometry(0.025, 0.025, 0.025, 24)
   hubG.rotateX(Math.PI / 2)
   const spokeG = new THREE.BoxGeometry(0.044, 0.005, 0.026)
-  track(tyreG, hubG, spokeG)
-  const wheels: THREE.Group[] = []
-  for (const wx of geo.wheelX) {
-    const w = new THREE.Group()
-    w.position.set(wx, R, 0)
-    const tyre = new THREE.Mesh(tyreG, mats.wheel)
-    tyre.castShadow = true
-    w.add(tyre)
-    w.add(new THREE.Mesh(hubG, mats.hub))
-    for (let k = 0; k < 5; k++) {
-      const sp = new THREE.Mesh(spokeG, mats.frame)
-      sp.rotation.z = (k * Math.PI) / 5
-      w.add(sp)
-    }
-    group.add(w)
-    wheels.push(w)
-  }
+  const axles = geo.wheelX.map((wx): [number, number, number] => [wx, R, 0])
+  const tyresG = mergeAt(tyreG, axles)
+  const hubsG = mergeAt(hubG, axles)
+  const spokesG = mergeGeometries([0, 1, 2, 3, 4].map((k) => spokeG.clone().rotateZ((k * Math.PI) / 5)))
+  track(tyresG, hubsG, spokesG)
+  const tyres = new THREE.Mesh(tyresG, mats.wheel)
+  tyres.castShadow = true
+  group.add(tyres, new THREE.Mesh(hubsG, mats.hub))
+  const spokes = axles.map(([x, y, z]) => {
+    const sp = new THREE.Mesh(spokesG, mats.frame)
+    sp.position.set(x, y, z)
+    group.add(sp)
+    return sp
+  })
 
-  return { group, wheels }
+  return { group, spokes }
 }
 
 function makeTwillTexture(): THREE.CanvasTexture {
