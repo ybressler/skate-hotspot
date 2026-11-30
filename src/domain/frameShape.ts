@@ -6,10 +6,13 @@ import type { Pt } from './geometry'
  * Coordinates: x along the frame, y up from the ground, in any one unit (mm or m). Every
  * dimension scales with the wheel radius, so the drawing (mm) and the 3D model (m) agree.
  *
- * The plate is low-slung: its top edge sits a little below the boot except at two short mount
+ * Race plates are low-slung: the top edge sits a little below the boot except at two short mount
  * towers that rise to the sole. The ends taper into rounded noses just past the first and last
  * axle, the underside wraps a boss around each axle and arches up between the wheels, and each
  * bay between axles is lightened by three radiused triangular pockets forming a Warren truss.
+ *
+ * Urban plates are short, flat-topped (the boot sits on a flat mounting block) and mostly solid,
+ * with bigger bosses and one large rounded cut-out per bay.
  */
 export interface FrameOutline {
   outer: Pt[]
@@ -28,17 +31,24 @@ const smooth = (t: number) => t * t * (3 - 2 * t)
  * @param top height of the boot's sole: the towers rise to it.
  * @param mounts x of the boot's mounting bolts; without them the top edge stays at `top`.
  */
-export function frameOutline(axleX: number[], wheelR: number, top: number, mounts: number[] = []): FrameOutline {
+export function frameOutline(
+  axleX: number[],
+  wheelR: number,
+  top: number,
+  mounts: number[] = [],
+  style: 'race' | 'urban' = 'race',
+): FrameOutline {
+  const urban = style === 'urban'
   const r = wheelR
   const first = axleX[0]
   const last = axleX[axleX.length - 1]
-  const boss = r * 0.27
+  const boss = r * (urban ? 0.33 : 0.27)
   const mid = (first + last) / 2
   const half = (last - first) / 2 + boss
-  const sag = r * 0.2
+  const sag = urban ? 0 : r * 0.2
 
   // Towers: short plateaus under the mounting bolts, ramping down into the lower top edge.
-  const towerH = mounts.length ? r * 0.16 : 0
+  const towerH = mounts.length && !urban ? r * 0.16 : 0
   const towerHalf = r * 0.3
   const towerRamp = r * 0.3
   const plateau = (x: number) => {
@@ -52,7 +62,7 @@ export function frameOutline(axleX: number[], wheelR: number, top: number, mount
   const base = (x: number) => top - sag * ((x - mid) / half) ** 2 - towerH
   const crest = (x: number) => base(x) + (top - base(x)) * plateau(x)
   // Noses: the top edge rolls down to the outer side of each end boss.
-  const nose = r * 0.42
+  const nose = r * (urban ? 0.5 : 0.42)
   const upper = (x: number) => {
     const e = x > mid ? x - (last - nose) : first + nose - x
     if (e <= 0) return crest(x)
@@ -62,7 +72,7 @@ export function frameOutline(axleX: number[], wheelR: number, top: number, mount
   }
   // Underside: a boss under each axle, then an arch up to the next. The arch starts vertical,
   // so it meets the boss without a step.
-  const rise = r * 0.36
+  const rise = r * (urban ? 0.2 : 0.36)
   const lower = (x: number) => {
     for (const ax of axleX) if (Math.abs(x - ax) <= boss) return r - Math.sqrt(boss * boss - (x - ax) ** 2)
     for (let i = 0; i < axleX.length - 1; i++) {
@@ -101,9 +111,30 @@ export function frameOutline(axleX: number[], wheelR: number, top: number, mount
     }
   }
 
+  const holes: Pt[][] = []
+  if (urban) {
+    // One big rounded cut-out per bay, between the bosses and below a solid top band.
+    for (let w = 0; w < axleX.length - 1; w++) {
+      const a = axleX[w] + boss + r * 0.16
+      const b = axleX[w + 1] - boss - r * 0.16
+      const lo = (x: number) => lower(x) + r * 0.2
+      const hi = top - r * 0.24
+      if (hi - lo((a + b) / 2) < r * 0.3) continue
+      const se = (t: number) => Math.sign(t) * Math.abs(t) ** (2 / 3)
+      holes.push(
+        Array.from({ length: 28 }, (_, i) => {
+          const t = (2 * Math.PI * i) / 28
+          const x = (a + b) / 2 + ((b - a) / 2) * se(Math.cos(t))
+          const yl = lo(x)
+          return [x, (yl + hi) / 2 + ((hi - yl) / 2) * se(Math.sin(t))] as const
+        }),
+      )
+    }
+    return { outer, holes, axles: axleX.map((x) => [x, r] as const), boss, topAt: upper }
+  }
+
   // Warren truss: per bay, a right triangle against each post and an upright one between,
   // separated by diagonal ribs; every corner radiused like a machined pocket.
-  const holes: Pt[][] = []
   const chordTop = r * 0.14
   const chordBottom = r * 0.13
   const post = r * 0.12

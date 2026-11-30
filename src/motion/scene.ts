@@ -4,7 +4,8 @@ import type { PainMark, Side, ZoneId } from '../domain/types'
 import { ZONES } from '../domain/zones'
 import { BODY, DEFAULT_GEO, type Geo, type Pose, type Vec3 } from './kinematics'
 import { precompile, studioEnvironment } from './lighting'
-import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal, type SkateMaterials } from './skateMesh'
+import { buildSkate, CUFF_ZONES, makeSkateMaterials, setSkateColors, zoneLocal, type SkateMaterials } from './skateMesh'
+import { CUFF_LEAN } from './urbanBoot'
 import { lowPower } from './lowPower'
 import type { ZoneLoad } from './load'
 
@@ -48,6 +49,11 @@ const _c = new THREE.Vector3()
 const _trunk = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const _m = new THREE.Matrix4()
+/** How far an urban cuff swings with the shin, radians: a little back, a lot forward. */
+const CUFF_BACK = 0.12
+const CUFF_FWD = 0.55
+/** On urban skates the shin stops this far above the ankle, inside the cuff and liner. */
+const URBAN_SHIN_TRIM = 0.085
 
 /** Every load glow on one skate, drawn in a single call: instance i is ZONES[i]. */
 interface HeatGlows {
@@ -64,6 +70,8 @@ interface SkateRig {
   pins: Map<ZoneId, THREE.Mesh>
   /** Each spot's position on this skate, in skate space. */
   spots: Map<ZoneId, THREE.Vector3>
+  /** Urban: the hinged cuff, and where its spots sit when it is upright. */
+  cuff?: { node: THREE.Group; pivot: THREE.Vector3; rest: Map<ZoneId, THREE.Vector3>; angle: number }
 }
 
 export class SkaterScene {
@@ -249,7 +257,7 @@ export class SkaterScene {
 
   private buildSkate(s: 1 | -1): SkateRig {
     const geo = this.geo
-    const { group, spokes } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d), this.lite)
+    const { group, spokes, cuff } = buildSkate(geo, s, this.skateMats, (...d) => this.track(...d), this.lite)
     group.matrixAutoUpdate = false
     this.scene.add(group)
 
@@ -282,7 +290,9 @@ export class SkaterScene {
       group.add(pin)
       pins.set(z.id, pin)
     }
-    return { group, spokes, heat, pins, spots }
+    const rig: SkateRig = { group, spokes, heat, pins, spots }
+    if (cuff) rig.cuff = { ...cuff, rest: new Map(CUFF_ZONES.map((z) => [z, spots.get(z)!.clone()])), angle: 0 }
+    return rig
   }
 
   /**
@@ -472,19 +482,53 @@ export class SkaterScene {
     if (this.pose && this.onFrame) this.onFrame(this.anchors(this.pose), this.pose)
   }
 
-  private place(name: string, a: Vec3, b: Vec3) {
+  /** Lays a segment from a to b; `trimEnd` shortens it at b (the capsule is squashed to fit). */
+  private place(name: string, a: Vec3, b: Vec3, trimEnd = 0) {
     const m = this.segs[name]
     const A = _a.fromArray(a)
     const B = _b.fromArray(b)
+    const len = A.distanceTo(B)
+    const dir = _c.subVectors(B, A).divideScalar(len || 1)
+    if (trimEnd) B.addScaledVector(dir, -trimEnd)
     m.position.copy(A).add(B).multiplyScalar(0.5)
-    m.quaternion.setFromUnitVectors(UP, B.sub(A).normalize())
+    m.quaternion.setFromUnitVectors(UP, dir)
+    m.scale.y = trimEnd && len ? (len - trimEnd) / len : 1
+  }
+
+  /**
+   * Swings an urban cuff with the shin. The shin's lean is measured in the skate's own frame
+   * (its rows are the skate's rotation), and the cuff's spots, pins and glows go with it.
+   */
+  private swingCuff(rig: SkateRig, knee: Vec3, ankle: Vec3, r: number[]) {
+    const cuff = rig.cuff!
+    const wx = knee[0] - ankle[0]
+    const wy = knee[1] - ankle[1]
+    const wz = knee[2] - ankle[2]
+    const lx = r[0] * wx + r[3] * wy + r[6] * wz
+    const ly = r[1] * wx + r[4] * wy + r[7] * wz
+    // The cuff is built leaning forward; swing it by the difference from that rest lean.
+    const angle = Math.max(-CUFF_BACK, Math.min(CUFF_FWD, Math.atan2(lx, ly))) - CUFF_LEAN
+    if (Math.abs(angle - cuff.angle) < 0.002) return
+    cuff.angle = angle
+    cuff.node.rotation.z = -angle
+    const c = Math.cos(-angle)
+    const sn = Math.sin(-angle)
+    for (const [zone, rest] of cuff.rest) {
+      const dx = rest.x - cuff.pivot.x
+      const dy = rest.y - cuff.pivot.y
+      const p = rig.spots.get(zone)!
+      p.set(cuff.pivot.x + dx * c - dy * sn, cuff.pivot.y + dx * sn + dy * c, rest.z)
+      rig.pins.get(zone)!.position.copy(p)
+    }
+    // Glows read their spots when redrawn: force it.
+    rig.heat.shown = undefined
   }
 
   private applyPose(p: Pose) {
     for (const side of ['L', 'R'] as const) {
       const leg = p.legs[side]
       this.place(`thigh${side}`, leg.hip, leg.knee)
-      this.place(`shank${side}`, leg.knee, leg.ankle)
+      this.place(`shank${side}`, leg.knee, leg.ankle, this.geo.kind === 'urban' ? URBAN_SHIN_TRIM : 0)
       this.segs[`knee${side}`].position.fromArray(leg.knee)
       const i = side === 'L' ? 0 : 1
       this.place(`upper${side}`, p.shoulders[i], p.elbows[i])
@@ -501,6 +545,7 @@ export class SkaterScene {
       rig.group.matrixWorldNeedsUpdate = true
       const spin = sk.onGround || this.playing ? this.wheelAngle : 0
       for (const w of rig.spokes) w.rotation.z = spin
+      if (rig.cuff) this.swingCuff(rig, leg.knee, leg.ankle, r)
 
       this.updateGlows(rig, this.loads?.[side])
       const pulse = this.reducedMotion.matches ? 0.75 : 0.55 + 0.45 * Math.sin(this.elapsed * 4)

@@ -35,7 +35,8 @@ describe('skate mesh', () => {
     // The machined frame (truss pockets with polished chamfers) and spoked hubs are most of the budget.
     expect(full.tris).toBeLessThan(34_000)
     expect(lite.tris).toBeLessThan(full.tris * 0.6)
-    expect(full.draws).toBeLessThanOrEqual(16)
+    // Urban skates add a cuff assembly (cuff, liner, rivets) that hinges on its own.
+    expect(full.draws).toBeLessThanOrEqual(kind === 'urban' ? 18 : 16)
   })
 
   // Plantar spots sit under the foot, inside the boot; everything else should touch the surface.
@@ -45,14 +46,18 @@ describe('skate mesh', () => {
     const geo = geoFor(kind === 'urban' ? '4x80' : '4x110', kind)
     for (const s of [1, -1] as const) {
       const { group } = buildSkate(geo, s, mats, noop)
-      // The shell and the padding (collar, tongue, strap) are what a spot can rest on.
+      // The shell and the padding (collar, tongue, strap) are what a spot can rest on; on urban
+      // skates also the cuff and the liner, which sit in the hinged cuff group.
       const tris: THREE.Triangle[] = []
-      for (const name of ['shell', 'padding']) {
-        const g = (group.getObjectByName(name) as THREE.Mesh).geometry
+      group.updateMatrixWorld(true)
+      for (const name of ['shell', 'padding', 'cuff', 'liner']) {
+        const mesh = group.getObjectByName(name) as THREE.Mesh | undefined
+        if (!mesh) continue
+        const g = mesh.geometry
         const p = g.attributes.position
         const idx = g.index!
         for (let i = 0; i < idx.count; i += 3) {
-          const v = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(p, idx.getX(i + k)))
+          const v = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(p, idx.getX(i + k)).applyMatrix4(mesh.matrixWorld))
           tris.push(new THREE.Triangle(v[0], v[1], v[2]))
         }
       }

@@ -22,9 +22,6 @@ import { lastOutline } from '../domain/geometry'
 export const SOLE = 0.007
 /** Cross-section parameter of the collar line around the ankle opening. */
 export const PHI_COLLAR = 0.62
-/** Tongue thickness and half-width, metres. */
-export const TONGUE_T = 0.007
-export const TONGUE_HW = 0.017
 
 type Table = [number, number][]
 
@@ -121,8 +118,14 @@ interface Profile {
   wrap: Table
   /** Tongue centre line behind the instep: [u, height]. */
   tongue: Table
+  /** Tongue thickness and half-width, metres. */
+  tongueT: number
+  tongueHW: number
   /** Where the arch closes over the instep. */
   open: number
+  /** Toe spring and heel pitch, metres. */
+  spring: number
+  pitch: number
 }
 
 const SPEED: Profile = {
@@ -172,46 +175,65 @@ const SPEED: Profile = {
     [0.31, 0.1],
     [0.35, 0.087],
   ],
+  tongueT: 0.007,
+  tongueHW: 0.017,
   open: 0.38,
+  spring: 0.006,
+  pitch: 0.0028,
 }
 
-/** Urban shells: a tall moulded cuff around the ankle and a fuller toe box. */
+/**
+ * Urban lower shell: a hard shell that wraps the foot and ankle (the cuff, built separately, sits
+ * over it), open over the instep in a throat where the liner's tongue and the laces show.
+ */
 const URBAN: Profile = {
   crown: [
-    [0, 0.217],
-    [0.12, 0.217],
-    [0.26, 0.209],
-    [0.31, 0.186],
-    [0.36, 0.14],
-    [0.4, 0.1],
-    [0.45, 0.085],
-    [0.5, 0.075],
-    [0.6, 0.065],
-    [0.7, 0.058],
+    [0, 0.1224],
+    [0.08, 0.12],
+    [0.16, 0.1083],
+    [0.25, 0.1069],
+    [0.32, 0.0955],
+    [0.38, 0.0806],
+    [0.44, 0.0716],
+    [0.52, 0.0668],
+    [0.6, 0.0632],
+    [0.7, 0.057],
     [0.82, 0.05],
     [0.9, 0.045],
   ],
+  // Upright around the ankle, then curling well in, so the throat is a narrow opening.
   lean: [
-    [0, 0.3],
-    [0.3, 0.36],
-    [0.36, 0.7],
-    [0.42, 1],
+    [0, 0.8],
+    [0.12, 0.6],
+    [0.25, 0.55],
+    [0.34, 0.9],
+    [0.42, 1.3],
+    [0.6, 1.3],
+    [0.7, 1.05],
+    [0.8, 1],
   ],
+  // The liner fills the shell: deep around the ankle, just below the edges in the throat.
   dip: [
-    [0, 0.14],
-    [0.26, 0.13],
-    [0.33, 0.08],
-    [0.38, 0.03],
-    [0.42, 0],
+    [0, 0.06],
+    [0.25, 0.05],
+    [0.34, 0.02],
+    [0.42, 0.008],
+    [0.6, 0.006],
+    [0.62, 0],
   ],
-  // Urban shells are one plastic colour, so this only splits the wall's tessellation evenly.
-  wrap: [[0, 0.06]],
+  // One plastic colour throughout, so this only splits the wall's tessellation evenly.
+  wrap: [[0, 0.035]],
   tongue: [
-    [0.29, 0.19],
-    [0.32, 0.17],
-    [0.37, 0.13],
+    [0.36, 0.088],
+    [0.42, 0.079],
+    [0.5, 0.072],
+    [0.58, 0.067],
   ],
-  open: 0.42,
+  tongueT: 0.01,
+  tongueHW: 0.022,
+  open: 0.62,
+  spring: 0.003,
+  pitch: 0,
 }
 
 /** Cross-section curl: rounder around the heel, squarer shoulders over the forefoot. */
@@ -310,6 +332,13 @@ const LAT_DROP = curve([
   [0.38, 0],
 ])
 
+/** Urban shells widen around the ankle so the cuff can close over them with a small gap. */
+const urbanAnkle = (u: number, y: number) => {
+  const du = (u - 0.19) / 0.1
+  const dy = (y - 0.065) / 0.035
+  return 0.014 * Math.exp(-(du * du + dy * dy))
+}
+
 /** Moulded bumps over the ankle bones: the inner one higher and further forward. */
 const ANKLE_BUMP = 0.005
 const ankle = (u: number, y: number, side: number) => {
@@ -319,9 +348,9 @@ const ankle = (u: number, y: number, side: number) => {
   return ANKLE_BUMP * Math.exp(-(du * du + dy * dy))
 }
 
-/** Toe spring (the toe lifts off the frame line) and a slight heel pitch. Metres. */
-const spring = (u: number) => 0.006 * Math.min(1, Math.max(0, (u - 0.7) / (U_TIP - 0.7))) ** 1.6
-const pitch = (u: number) => 0.0028 * Math.max(0, 1 - u / 0.5) ** 2
+/** Shapes of the toe spring (the toe lifts off the frame line) and of the heel pitch, 0–1. */
+const springShape = (u: number) => Math.min(1, Math.max(0, (u - 0.7) / (U_TIP - 0.7))) ** 1.6
+const pitchShape = (u: number) => Math.max(0, 1 - u / 0.5) ** 2
 
 export interface BootShape {
   kind: SkateKind
@@ -350,6 +379,8 @@ export interface BootShape {
   /** Tongue centre line: height at u, from the toe-box end back to its top. */
   tongue(u: number): number
   tongueTop: number
+  tongueT: number
+  tongueHW: number
 }
 
 const cache = new Map<SkateKind, BootShape>()
@@ -375,7 +406,11 @@ export function bootShape(kind: SkateKind): BootShape {
   }
   const collar = (u: number) => -SOLE + (crown(u) + SOLE) * B_COLLAR
   const wrap = (u: number) => Math.min(wrapT(u), collar(u) - 0.0005)
-  const lift = (u: number) => spring(u) + pitch(u)
+  const spring = (u: number) => P.spring * springShape(u)
+  const lift = (u: number) => spring(u) + P.pitch * pitchShape(u)
+  /** Sideways shaping on top of the arch, metres: ankle bumps (speed) or the ankle wrap (urban). */
+  const bulge = (u: number, y: number, side: number) => (speed ? ankle(u, y, side) : urbanAnkle(u, y)) / BOOT_W
+  const pinchAt = (u: number, y: number) => (speed ? pinch(u, y) : 0)
   /** Arch height on one side: the outside collar is a little lower on speed shells. */
   const archH = (u: number, side: number) => crown(u) + SOLE - (speed && side > 0 ? LAT_DROP(u) / B_COLLAR : 0)
 
@@ -388,12 +423,12 @@ export function bootShape(kind: SkateKind): BootShape {
     let y = -SOLE + H * b(phi)
     let z: number
     if (phi <= PHI_COLLAR) {
-      z = c + side * (h * (1 - L * a(phi, k)) * tuck(u, phi) * (1 - pinch(u, y)) + (speed ? ankle(u, y, side) / BOOT_W : 0))
+      z = c + side * (h * (1 - L * a(phi, k)) * tuck(u, phi) * (1 - pinchAt(u, y)) + bulge(u, y, side))
     } else {
       // Past the collar line the surface heads for the centre line; inside the opening it also drops.
       const aw = a(PHI_COLLAR, k)
       const yc = -SOLE + H * B_COLLAR
-      const zc = c + side * (h * (1 - L * aw) * (1 - pinch(u, yc)) + (speed ? ankle(u, yc, side) / BOOT_W : 0))
+      const zc = c + side * (h * (1 - L * aw) * (1 - pinchAt(u, yc)) + bulge(u, yc, side))
       z = zc + (c - zc) * ((a(phi, k) - aw) / (1 - aw))
       const s = (phi - PHI_COLLAR) / (1 - PHI_COLLAR)
       y -= dip(u) * (1 - (1 - s) ** 3)
@@ -402,8 +437,8 @@ export function bootShape(kind: SkateKind): BootShape {
   }
 
   // Tongue: on the instep it rides the arch; behind the opening it stands up in front of the shin.
-  const tongueRise = curve([...P.tongue, [P.open, crown(P.open) + TONGUE_T * 0.5]])
-  const tongue = (u: number) => (u >= P.open ? crown(u) + TONGUE_T * 0.5 : tongueRise(u)) + lift(u)
+  const tongueRise = curve([...P.tongue, [P.open, crown(P.open) + P.tongueT * 0.5]])
+  const tongue = (u: number) => (u >= P.open ? crown(u) + P.tongueT * 0.5 : tongueRise(u)) + lift(u)
 
   const shape: BootShape = {
     kind,
@@ -446,6 +481,8 @@ export function bootShape(kind: SkateKind): BootShape {
     },
     tongue,
     tongueTop: P.tongue[0][0],
+    tongueT: P.tongueT,
+    tongueHW: P.tongueHW,
   }
   cache.set(kind, shape)
   return shape

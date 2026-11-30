@@ -173,6 +173,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
             r,
             frameTop - groundH,
             [layout.rearMountU, layout.frontMountU],
+            model.kind === 'urban' ? 'urban' : 'race',
           )
           const toPath = (pts: readonly (readonly [number, number])[]) =>
             pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f(X(x))},${f(Y(groundH + y))}`).join('') + 'Z'

@@ -3,8 +3,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { frameOutline } from '../domain/frameShape'
 import { offsetOutline } from '../domain/geometry'
 import type { ZoneId } from '../domain/types'
-import { BOOT_L, BOOT_W, bootShape, PHI_COLLAR, SOLE, TONGUE_HW, TONGUE_T, U_TIP, type BootShape } from './bootShape'
+import { BOOT_L, BOOT_W, bootShape, PHI_COLLAR, SOLE, U_TIP, type BootShape } from './bootShape'
 import { DEFAULT_GEO, type Geo } from './kinematics'
+import { mergeAt, placed, roundedRect, splitGroups, sweep } from './meshKit'
+import { buildCuff, CUFF_LEAN, cuffPoint, cuffT, PIVOT_H, PIVOT_U, urbanShellTrim } from './urbanBoot'
 
 /**
  * One skate as a three.js group, shared by the motion lab and the 3D marking view.
@@ -53,10 +55,36 @@ const ZONE3D: Record<ZoneId, Placement> = {
 /** Spots float this far off the surface, so markers and glows sit on the boot rather than in it. */
 const LIFT = 0.0025
 
+/** On urban skates the cuff covers the ankle: these spots sit on it rather than on the shell. */
+const ON_CUFF: Partial<Record<ZoneId, { deg: number; h: number } | 'front'>> = {
+  'med-malleolus': { deg: -90, h: 0.074 },
+  'lat-malleolus': { deg: 90, h: 0.062 },
+  achilles: { deg: 0, h: 0.1 },
+  'cuff-inner': { deg: -90, h: 0.172 },
+  'cuff-outer': { deg: 90, h: 0.172 },
+  'cuff-front': 'front',
+}
+
+/** Spots that ride on an urban cuff, so they swing with it in the motion lab. */
+export const CUFF_ZONES = Object.keys(ON_CUFF) as ZoneId[]
+
 export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THREE.Vector3 {
   const shape = bootShape(geo.kind)
   const z = ZONE3D[zone]
   const out = new THREE.Vector3()
+  const cuff = geo.kind === 'urban' ? ON_CUFF[zone] : undefined
+  if (cuff) {
+    // Local to the pivot (the left foot is mirrored at the end, like every other spot).
+    if (cuff === 'front') out.set(0.062, 0.12, 0).applyMatrix4(new THREE.Matrix4().makeRotationZ(-CUFF_LEAN))
+    else {
+      const th = (cuff.deg * Math.PI) / 180
+      cuffPoint(th, cuffT(th, cuff.h), 1, -LIFT, out)
+    }
+    out.x += X(PIVOT_U)
+    out.y += geo.insoleY + PIVOT_H
+    out.z *= s
+    return out
+  }
   switch (z.at) {
     case 'wall': {
       const phi = shape.wallPhi(z.u, z.side, z.h)
@@ -69,7 +97,7 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
       out.set(X(z.u), shape.crown(z.u) + shape.lift(z.u) + z.lift, shape.centre(z.u) * FOOT_W)
       break
     case 'tongue':
-      out.set(X(z.u) + TONGUE_T * 0.5 + LIFT + 0.002, shape.tongue(z.u) + 0.002, shape.centre(z.u) * FOOT_W)
+      out.set(X(z.u) + shape.tongueT * 0.5 + LIFT + 0.002, shape.tongue(z.u) + 0.002, shape.centre(z.u) * FOOT_W)
       break
     case 'collar': {
       const p = shape.point(z.u, z.side, PHI_COLLAR)
@@ -110,8 +138,12 @@ export interface SkateMaterials {
   /** Padded collar, tongue, strap and lining. */
   fabric: THREE.MeshStandardMaterial
   lace: THREE.MeshStandardMaterial
-  /** Urban shells and the sole plate. */
+  /** Soles, toe bumpers and moulded trim. */
   plastic: THREE.MeshStandardMaterial
+  /** Urban lower shell: satin moulded plastic in the dark colour. */
+  shell: THREE.MeshPhysicalMaterial
+  /** Urban cuff: the same satin plastic in the contrasting (upper) colour. */
+  cuff: THREE.MeshPhysicalMaterial
   /** Anodised frame plates, bridge and spokes: brushed metal under a dyed finish. */
   frame: THREE.MeshPhysicalMaterial
   /** Bare polished aluminium: machined edges, bolts, eyelets and bearings. */
@@ -158,6 +190,8 @@ export function makeSkateMaterials(c: SkateColors, lite = false): { mats: SkateM
     fabric: new THREE.MeshStandardMaterial({ color: c.fabric ?? FABRIC, roughness: 0.92, metalness: 0 }),
     lace: new THREE.MeshStandardMaterial({ color: upper, roughness: 0.7, metalness: 0 }),
     plastic: new THREE.MeshStandardMaterial({ color: c.carbon, roughness: 0.5, metalness: 0 }),
+    shell: new THREE.MeshPhysicalMaterial({ color: c.carbon, roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    cuff: new THREE.MeshPhysicalMaterial({ color: upper, roughness: 0.45, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
     // Anodised 7075: dyed metal with brushing marks running along the frame.
     frame: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(c.frame).multiplyScalar(ANODISED),
@@ -193,6 +227,8 @@ export function makeSkateMaterials(c: SkateColors, lite = false): { mats: SkateM
 export function setSkateColors(mats: SkateMaterials, c: SkateColors) {
   mats.carbon.color.set(c.carbon)
   mats.plastic.color.set(c.carbon)
+  mats.shell.color.set(c.carbon)
+  mats.cuff.color.set(c.upper ?? UPPER)
   mats.frame.color.set(c.frame).multiplyScalar(ANODISED)
   mats.wheel.color.set(c.wheel)
   mats.hub.color.set(c.hub)
@@ -205,17 +241,8 @@ export interface SkateMesh {
   group: THREE.Group
   /** The spokes of each wheel, centred on its axle: set rotation.z to turn the wheels. */
   spokes: THREE.Mesh[]
-}
-
-/** Copies of `g` moved to each position, merged into one geometry (one draw call). */
-function mergeAt(g: THREE.BufferGeometry, at: [number, number, number][]): THREE.BufferGeometry {
-  return mergeGeometries(at.map(([x, y, z]) => g.clone().translate(x, y, z)))
-}
-
-/** `g` turned so its local +z (or +y) points along `dir`, then moved to `at`. */
-function placed(g: THREE.BufferGeometry, at: THREE.Vector3, dir: THREE.Vector3, from = new THREE.Vector3(0, 0, 1)) {
-  const q = new THREE.Quaternion().setFromUnitVectors(from, dir)
-  return g.clone().applyQuaternion(q).translate(at.x, at.y, at.z)
+  /** Urban only: the cuff assembly, hinged at `pivot`. Set node.rotation.z to swing it with the shin. */
+  cuff?: { node: THREE.Group; pivot: THREE.Vector3 }
 }
 
 /**
@@ -254,40 +281,60 @@ export function buildSkate(
 
   /* ---------- shell: lower shell, glossy upper and lining as one smooth surface ---------- */
   const shell = shellGeometry(shape, s, iy, lite)
-  const boot = new THREE.Mesh(shell, [urban ? mats.plastic : mats.carbon, urban ? mats.plastic : mats.upper, mats.fabric])
+  const boot = new THREE.Mesh(shell, [urban ? mats.shell : mats.carbon, urban ? mats.shell : mats.upper, mats.fabric])
   boot.name = 'shell'
   boot.castShadow = true
   group.add(boot)
 
   // Sole plate, traced from the shell's bottom edge and a little proud of it, so it reads as its
-  // own part. It bends with the toe spring; the heel pitch thickens it at the back.
+  // own part. It bends with the toe spring; the heel pitch thickens it at the back. Urban soles
+  // are chunkier: a treaded band at the bottom, a groove, then the sole proper.
   {
-    const n = lite ? 40 : 80
+    // Urban soles are three stacked layers, so each gets a coarser outline.
+    const n = urban ? (lite ? 28 : 52) : lite ? 40 : 80
     const us = Array.from({ length: n + 1 }, (_, i) => (U_TIP * (1 - Math.cos((Math.PI * i) / n))) / 2)
     const edge = (u: number, side: number): readonly [number, number] => {
       const p = shape.point(u, side, 0)
       return [p.x * FOOT_L, p.z * FOOT_W]
     }
-    const rim = offsetOutline([...us.slice(0, -1).map((u) => edge(u, 1)), ...us.slice(1).reverse().map((u) => edge(u, -1))], 0.0014)
+    const outline = [...us.slice(0, -1).map((u) => edge(u, 1)), ...us.slice(1).reverse().map((u) => edge(u, -1))]
     const soleTop = iy - SOLE + 0.002
-    const depth = soleTop - geo.frameTop
-    const g = new THREE.ExtrudeGeometry(new THREE.Shape(rim.map(([x, v]) => new THREE.Vector2(x - BOOT_CENTRE * FOOT_L, -s * v))), {
-      depth,
-      curveSegments: 1,
-      bevelEnabled: true,
-      bevelThickness: 0.0008,
-      bevelSize: 0.0008,
-      bevelSegments: 1,
-    })
-    g.rotateX(-Math.PI / 2)
-    const pos = g.attributes.position
-    for (let i = 0; i < pos.count; i++) {
-      const u = pos.getX(i) / FOOT_L + BOOT_CENTRE
-      const y = pos.getY(i)
-      pos.setY(i, geo.frameTop + y + (y > depth / 2 ? shape.lift(u) : shape.spring(u)))
+    const layer = (rim: readonly (readonly [number, number])[], from: number, to: number) => {
+      const depth = to - from
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(rim.map(([x, v]) => new THREE.Vector2(x - BOOT_CENTRE * FOOT_L, -s * v))), {
+        depth,
+        curveSegments: 1,
+        bevelEnabled: true,
+        bevelThickness: 0.0005,
+        bevelSize: 0.0005,
+        bevelSegments: 1,
+      })
+      g.rotateX(-Math.PI / 2)
+      const pos = g.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i) / FOOT_L + BOOT_CENTRE
+        const y = pos.getY(i)
+        // The sole's underside follows only the toe spring; its top follows the shell.
+        const lift = to >= soleTop - 1e-6 && y > depth / 2 ? shape.lift(u) : shape.spring(u)
+        pos.setY(i, from + y + lift)
+      }
+      g.computeVertexNormals()
+      soleParts.push(g)
     }
-    g.computeVertexNormals()
-    soleParts.push(g)
+    if (urban) {
+      const tread = offsetOutline(outline, 0.0016).map(([x, v], i, all) => {
+        // Lugs: every few points the edge steps out a little.
+        const out = Math.floor(i / 3) % 2 ? 0.0007 : 0
+        const [nx, nv] = all[(i + 1) % all.length]
+        const len = Math.hypot(nx - x, nv - v) || 1
+        return [x + ((nv - v) / len) * out, v - ((nx - x) / len) * out] as const
+      })
+      layer(tread, geo.frameTop, geo.frameTop + 0.0042)
+      layer(offsetOutline(outline, 0.0006), geo.frameTop + 0.0042, geo.frameTop + 0.0058)
+      layer(offsetOutline(outline, 0.0015), geo.frameTop + 0.0058, soleTop)
+    } else {
+      layer(offsetOutline(outline, 0.0014), geo.frameTop, soleTop)
+    }
   }
 
   /* ---------- stitched seam where the carbon meets the upper ---------- */
@@ -327,14 +374,14 @@ export function buildSkate(
     stitchG.dispose()
   }
 
-  /* ---------- padded collar around the ankle opening ---------- */
-  {
+  /* ---------- padded collar around the ankle opening (urban liners have theirs on the cuff) ---------- */
+  if (!urban) {
     const uEnd = shape.open - 0.04
     const n = lite ? 18 : 34
     const path: THREE.Vector3[] = []
     const r: number[] = []
     const rUp: number[] = []
-    const rBack = urban ? 0.0105 : 0.0072
+    const rBack = 0.0072
     for (let k = 0; k <= 2 * n; k++) {
       const side = k < n ? 1 : -1
       const t = k < n ? 1 - k / n : (k - n) / n
@@ -361,7 +408,7 @@ export function buildSkate(
   }
 
   /* ---------- tongue ---------- */
-  const uToe = urban ? 0.76 : 0.75
+  const uToe = urban ? 0.64 : 0.75
   {
     const n = lite ? 14 : 28
     const path: THREE.Vector3[] = []
@@ -374,8 +421,8 @@ export function buildSkate(
       const u = shape.tongueTop + (uToe - shape.tongueTop) * f
       path.push(new THREE.Vector3(X(u), iy + shape.tongue(u), s * shape.centre(u) * FOOT_W))
       const end = Math.min(1, k / 2, (n - k) / 2)
-      thick.push(TONGUE_T * (0.5 + 0.35 * (1 - f)) * (0.6 + 0.4 * end))
-      half.push(TONGUE_HW * (1 - 0.25 * f) * (0.75 + 0.25 * end))
+      thick.push(shape.tongueT * (0.5 + 0.35 * (1 - f)) * (0.6 + 0.4 * end))
+      half.push(shape.tongueHW * (1 - 0.25 * f) * (0.75 + 0.25 * end))
     }
     for (let k = 0; k <= n; k++) {
       const t = new THREE.Vector3().subVectors(path[Math.min(n, k + 1)], path[Math.max(0, k - 1)])
@@ -386,14 +433,15 @@ export function buildSkate(
 
   /* ---------- eyelets and laces ---------- */
   {
-    const pairs = 6
-    const u0 = urban ? 0.47 : 0.44
-    const u1 = urban ? 0.72 : 0.71
+    // Urban laces run through eyelets on the edges of the shell's throat, over the liner's tongue.
+    const pairs = urban ? 5 : 6
+    const u0 = urban ? 0.42 : 0.44
+    const u1 = urban ? 0.6 : 0.71
     const eyeG = new THREE.TorusGeometry(0.0027, 0.0009, 4, lite ? 8 : 10)
     const rows: THREE.Vector3[][] = []
     for (let i = 0; i < pairs; i++) {
       const u = u0 + ((u1 - u0) * i) / (pairs - 1)
-      const phi = shape.archPhiAt(u, TONGUE_HW + 0.0045, FOOT_W)
+      const phi = urban ? PHI_COLLAR - 0.035 : shape.archPhiAt(u, shape.tongueHW + 0.0045, FOOT_W)
       const pair = [-1, 1].map((side) => {
         const p = at(u, side, phi)
         const nrm = normalAt(u, side, phi)
@@ -405,7 +453,7 @@ export function buildSkate(
     eyeG.dispose()
     const lace = (a: THREE.Vector3, b: THREE.Vector3, u: number) => {
       // Arch over the tongue: the lace's midpoint clears the tongue's top surface.
-      const top = iy + shape.tongue(u) + TONGUE_T * 0.5 + 0.0014
+      const top = iy + shape.tongue(u) + shape.tongueT * 0.5 + 0.0014
       const mid = a.clone().add(b).multiplyScalar(0.5)
       const c = new THREE.Vector3(mid.x, 2 * top - (a.y + b.y) / 2, mid.z)
       laceParts.push(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, c, b), lite ? 5 : 9, 0.0011, lite ? 4 : 5, false))
@@ -418,8 +466,8 @@ export function buildSkate(
     lace(rows[pairs - 1][0], rows[pairs - 1][1], u1)
   }
 
-  /* ---------- ankle strap and buckle ---------- */
-  {
+  /* ---------- ankle strap and buckle (urban closures live on the cuff) ---------- */
+  if (!urban) {
     const wall = (u: number, side: number, h: number) => {
       const phi = shape.wallPhi(u, side, h)
       return at(u, side, phi).addScaledVector(normalAt(u, side, phi), 0.0024)
@@ -429,7 +477,7 @@ export function buildSkate(
       const e = 0.01
       const t = new THREE.Vector2(X(u + e) - X(u - e), shape.tongue(u + e) - shape.tongue(u - e))
       const n = new THREE.Vector2(-t.y, t.x).normalize()
-      const d = TONGUE_T * 0.5 + 0.004
+      const d = shape.tongueT * 0.5 + 0.004
       return new THREE.Vector3(X(u) + n.x * d, iy + shape.tongue(u) + n.y * d, s * shape.centre(u) * FOOT_W)
     }
     const ctrl = urban
@@ -460,30 +508,47 @@ export function buildSkate(
     accentParts.push(lever)
   }
 
+  /* ---------- urban: moulded trim on the shell, and the hinged cuff assembly ---------- */
+  let cuff: SkateMesh['cuff']
   if (urban) {
-    // Cuff pivots over the ankle bones.
-    const rivetG = new THREE.CylinderGeometry(0.008, 0.008, 0.003, 16)
-    for (const side of [-1, 1]) {
-      const phi = shape.wallPhi(0.17, side, 0.072)
-      const nrm = normalAt(0.17, side, phi)
-      metalParts.push(placed(rivetG, at(0.17, side, phi).addScaledVector(nrm, 0.001), nrm, new THREE.Vector3(0, 1, 0)))
+    const tipU = U_TIP - 0.004
+    const tip = new THREE.Vector3(X(tipU) + 0.0035, iy + 0.0095 + shape.lift(tipU), s * shape.centre(tipU) * FOOT_W)
+    // Same matte plastic as the sole; extrusions are non-indexed, so the sweeps follow suit.
+    for (const g of urbanShellTrim(shape, at, normalAt, tip, lite)) {
+      soleParts.push(g.toNonIndexed())
+      g.dispose()
     }
-    rivetG.dispose()
+    const parts = buildCuff(s, lite)
+    const node = new THREE.Group()
+    const pivot = new THREE.Vector3(X(PIVOT_U), iy + PIVOT_H, 0)
+    node.position.copy(pivot)
+    const cuffMesh = new THREE.Mesh(parts.shell, mats.cuff)
+    cuffMesh.name = 'cuff'
+    cuffMesh.castShadow = true
+    const liner = new THREE.Mesh(parts.fabric, mats.fabric)
+    liner.name = 'liner'
+    node.add(cuffMesh, liner, new THREE.Mesh(parts.metal, mats.bolt))
+    group.add(node)
+    track(parts.shell, parts.fabric, parts.metal)
+    cuff = { node, pivot }
   }
 
   /* ---------- frame: machined plates with a truss of pockets, a bridge and two mount towers ---------- */
   const halfMount = urban ? 0.0835 : 0.0975
-  const fo = frameOutline(geo.wheelX, geo.wheelR, geo.frameTop, [-halfMount, halfMount])
+  const fo = frameOutline(geo.wheelX, geo.wheelR, geo.frameTop, [-halfMount, halfMount], urban ? 'urban' : 'race')
   const plate = new THREE.Shape(fo.outer.map(([x, y]) => new THREE.Vector2(x, y)))
   for (const h of fo.holes) plate.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))))
   // Thin walls with one flat chamfer on every edge. The faces stay anodised; the chamfers and
   // pocket walls are bare polished metal, like a CNC'd frame with diamond-cut edges.
-  const RAIL = 0.0028
-  const CHAMFER = 0.0007
+  // Urban plates are thicker-walled.
+  const RAIL = urban ? 0.0045 : 0.0028
+  const CHAMFER = urban ? 0.0009 : 0.0007
   const railG = new THREE.ExtrudeGeometry(plate, { depth: RAIL, curveSegments: 1, bevelEnabled: true, bevelThickness: CHAMFER, bevelSize: CHAMFER, bevelSegments: 1 })
   const [railFaces, railEdges] = splitGroups(railG)
   railG.dispose()
-  const gap = 0.0125 + 0.001 // half the wheel width plus clearance
+  // Urban wheels are a touch wider (and rounder in profile).
+  const hw = urban ? 0.0125 : 0.012
+  const gap = hw + 0.0015 // half the wheel width plus clearance
   const outerFace = gap + RAIL + CHAMFER
   const bothSides = (g: THREE.BufferGeometry) => {
     const m = mergeAt(g, [
@@ -495,17 +560,19 @@ export function buildSkate(
   }
   const first = geo.wheelX[0]
   const last = geo.wheelX[geo.wheelX.length - 1]
-  // A narrow bridge joins the plates along the top, rising with them into the towers.
+  // A narrow bridge joins the plates along the top, rising with them into the towers. On urban
+  // frames it is a wider flat top that overhangs the plates: the mounting block the boot sits on.
   const nb = lite ? 24 : 56
+  const bridgeT = urban ? 0.0018 : 0.0014
   const bridgePath = Array.from({ length: nb + 1 }, (_, i) => {
     const x = first + ((last - first) * i) / nb
-    return new THREE.Vector3(x, fo.topAt(x) - 0.0014, 0)
+    return new THREE.Vector3(x, fo.topAt(x) - bridgeT, 0)
   })
   const bridgeG = sweep(
     bridgePath,
     bridgePath.map(() => new THREE.Vector3(0, 1, 0)),
-    bridgePath.map(() => 0.0014),
-    bridgePath.map(() => gap + RAIL * 0.5),
+    bridgePath.map(() => bridgeT),
+    bridgePath.map(() => (urban ? gap + RAIL + CHAMFER + 0.0012 : gap + RAIL * 0.5)),
     8,
     8,
   )
@@ -522,29 +589,29 @@ export function buildSkate(
   padG.rotateX(-Math.PI / 2)
   const [padFaces, padEdges] = splitGroups(padG)
   padG.dispose()
-  const padsAt: [number, number, number][] = [-halfMount, halfMount].map((x) => [x, geo.frameTop - PAD - CHAMFER * 0.8, 0])
+  const padsAt: [number, number, number][] = urban ? [] : [-halfMount, halfMount].map((x) => [x, geo.frameTop - PAD - CHAMFER * 0.8, 0])
   // Axles: socket-head bolts sitting flush in a polished counterbore, with spacers to the bearings.
   const ringG = new THREE.TorusGeometry(fo.boss * 0.56, 0.0007, 4, lite ? 14 : 22)
   const headG = new THREE.CylinderGeometry(fo.boss * 0.42, fo.boss * 0.42, 0.0011, lite ? 12 : 20).rotateX(Math.PI / 2)
   const socketG = new THREE.CylinderGeometry(fo.boss * 0.17, fo.boss * 0.17, 0.0008, 6).rotateX(Math.PI / 2)
-  const spacerLen = gap - CHAMFER - 0.012
+  const spacerLen = gap - CHAMFER - hw
   const spacerG = new THREE.CylinderGeometry(0.0055, 0.0055, spacerLen, lite ? 10 : 16).rotateX(Math.PI / 2)
   for (const [ax, ay] of fo.axles) {
     for (const side of [-1, 1]) {
       metalParts.push(ringG.clone().translate(ax, ay, side * (outerFace + 0.0001)))
       metalParts.push(headG.clone().translate(ax, ay, side * (outerFace - 0.0001)))
       darkParts.push(socketG.clone().translate(ax, ay, side * (outerFace + 0.0004)))
-      metalParts.push(spacerG.clone().translate(ax, ay, side * (0.012 + spacerLen / 2)))
+      metalParts.push(spacerG.clone().translate(ax, ay, side * (hw + spacerLen / 2)))
     }
   }
   for (const g of [ringG, headG, socketG, spacerG]) g.dispose()
   const frameG = mergeGeometries([
     bothSides(railFaces),
     bridgeG.toNonIndexed(),
-    mergeAt(padFaces, padsAt),
+    ...(padsAt.length ? [mergeAt(padFaces, padsAt)] : []),
     ...accentParts.map((g) => g.toNonIndexed()),
   ])
-  const edgesG = mergeGeometries([bothSides(railEdges), mergeAt(padEdges, padsAt)])
+  const edgesG = mergeGeometries([bothSides(railEdges), ...(padsAt.length ? [mergeAt(padEdges, padsAt)] : [])])
   for (const g of [bridgeG, padFaces, padEdges, ...accentParts]) g.dispose()
   const frame = new THREE.Mesh(frameG, mats.frame)
   frame.castShadow = true
@@ -552,17 +619,17 @@ export function buildSkate(
 
   /* ---------- wheels: soft bullet-profile urethane on thin spoked hubs ---------- */
   const R = geo.wheelR
-  const hw = 0.012
   const hubR = R * 0.58
   const prof: THREE.Vector2[] = [new THREE.Vector2(hubR, -hw)]
   const steps = lite ? 10 : 16
   for (let i = 0; i <= steps; i++) {
     const t = -1 + (2 * i) / steps
-    // Pointed at the centre line, like a race wheel.
-    prof.push(new THREE.Vector2(R - 0.011 * Math.abs(t) ** 1.7, t * hw))
+    // Race wheels come to a point at the centre line; urban wheels are round and full.
+    prof.push(new THREE.Vector2(urban ? R - 0.0068 * Math.abs(t) ** 2.6 : R - 0.011 * Math.abs(t) ** 1.7, t * hw))
   }
   prof.push(new THREE.Vector2(hubR, hw))
-  const segs = lite ? 28 : 44
+  // Urban wheels are smaller, so fewer segments read just as round.
+  const segs = urban ? (lite ? 24 : 36) : lite ? 28 : 44
   const tyreG = new THREE.LatheGeometry(prof, segs).rotateX(Math.PI / 2)
   // The hub: a thin rim the urethane is poured onto, a bearing in the middle, spokes between.
   const rimG = new THREE.LatheGeometry(
@@ -621,7 +688,7 @@ export function buildSkate(
   group.add(new THREE.Mesh(soleG, mats.plastic), fabric, new THREE.Mesh(metalG, mats.bolt), new THREE.Mesh(darkG, mats.hub), new THREE.Mesh(laceG, mats.lace))
 
   track(shell, soleG, frameG, tyresG, spokesG, fabricG, metalG, darkG, laceG)
-  return { group, spokes }
+  return { group, spokes, cuff }
 }
 
 /**
@@ -709,99 +776,6 @@ function shellGeometry(shape: BootShape, s: 1 | -1, iy: number, lite: boolean): 
   v.normalize()
   for (let j = 0; j <= J; j++) nrm.setXYZ(NU * cols + j, v.x, v.y, v.z)
   return g
-}
-
-/**
- * Sweeps a rounded cross-section along a path and caps both ends. At each point the section's
- * half-sizes are `rn` along `normals[i]` and `rb` along the binormal; `exp` > 2 squares it off.
- * Faces point outward because the frame (tangent, normal, binormal) is right-handed.
- */
-function sweep(path: THREE.Vector3[], normals: THREE.Vector3[], rn: number[], rb: number[], ring: number, exp: number): THREE.BufferGeometry {
-  const n = path.length
-  const pos = new Float32Array((n * ring + 2) * 3)
-  const uv = new Float32Array((n * ring + 2) * 2)
-  const t = new THREE.Vector3()
-  const nn = new THREE.Vector3()
-  const bb = new THREE.Vector3()
-  const se = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / exp)
-  for (let i = 0; i < n; i++) {
-    t.subVectors(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)]).normalize()
-    nn.copy(normals[i]).addScaledVector(t, -normals[i].dot(t)).normalize()
-    bb.crossVectors(t, nn)
-    for (let k = 0; k < ring; k++) {
-      const a = (2 * Math.PI * k) / ring
-      const cn = rn[i] * se(Math.cos(a))
-      const cb = rb[i] * se(Math.sin(a))
-      const o = i * ring + k
-      pos[o * 3] = path[i].x + nn.x * cn + bb.x * cb
-      pos[o * 3 + 1] = path[i].y + nn.y * cn + bb.y * cb
-      pos[o * 3 + 2] = path[i].z + nn.z * cn + bb.z * cb
-      uv[o * 2] = i / (n - 1)
-      uv[o * 2 + 1] = k / ring
-    }
-  }
-  const c0 = n * ring
-  const c1 = c0 + 1
-  pos.set([path[0].x, path[0].y, path[0].z], c0 * 3)
-  pos.set([path[n - 1].x, path[n - 1].y, path[n - 1].z], c1 * 3)
-  const idx: number[] = []
-  for (let i = 0; i < n - 1; i++) {
-    for (let k = 0; k < ring; k++) {
-      const a = i * ring + k
-      const b = i * ring + ((k + 1) % ring)
-      idx.push(a, b, a + ring, b, b + ring, a + ring)
-    }
-  }
-  const lastRow = (n - 1) * ring
-  for (let k = 0; k < ring; k++) {
-    idx.push(c0, (k + 1) % ring, k)
-    idx.push(c1, lastRow + k, lastRow + ((k + 1) % ring))
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
-}
-
-/** Splits a non-indexed geometry into one geometry per material index (for extrusions: faces, then edges). */
-function splitGroups(g: THREE.BufferGeometry): THREE.BufferGeometry[] {
-  const out: THREE.BufferGeometry[] = []
-  const byMaterial = new Map<number, { start: number; count: number }[]>()
-  for (const gr of g.groups) byMaterial.set(gr.materialIndex ?? 0, [...(byMaterial.get(gr.materialIndex ?? 0) ?? []), gr])
-  for (const [mi, ranges] of [...byMaterial].sort((a, b) => a[0] - b[0])) {
-    const part = new THREE.BufferGeometry()
-    for (const [name, attr] of Object.entries(g.attributes)) {
-      const a = attr as THREE.BufferAttribute
-      const arr = new Float32Array(ranges.reduce((n, r) => n + r.count, 0) * a.itemSize)
-      let o = 0
-      for (const r of ranges) {
-        const chunk = (a.array as Float32Array).subarray(r.start * a.itemSize, (r.start + r.count) * a.itemSize)
-        arr.set(chunk, o)
-        o += chunk.length
-      }
-      part.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize))
-    }
-    out[mi] = part
-  }
-  return out
-}
-
-function roundedRect(w: number, d: number, r: number): THREE.Shape {
-  const x = w / 2
-  const y = d / 2
-  const sh = new THREE.Shape()
-  sh.moveTo(-x + r, -y)
-  sh.lineTo(x - r, -y)
-  sh.quadraticCurveTo(x, -y, x, -y + r)
-  sh.lineTo(x, y - r)
-  sh.quadraticCurveTo(x, y, x - r, y)
-  sh.lineTo(-x + r, y)
-  sh.quadraticCurveTo(-x, y, -x, y - r)
-  sh.lineTo(-x, -y + r)
-  sh.quadraticCurveTo(-x, -y, -x + r, -y)
-  return sh
 }
 
 function makeTwillTexture(): THREE.CanvasTexture {
