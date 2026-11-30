@@ -9,6 +9,36 @@ import { SideView } from './drawing/SideView'
 // three.js is large, so the 3D view loads on demand; the drawing shows until it arrives.
 const Skate3D = lazy(() => import('./Skate3D'))
 
+/**
+ * True once the page has painted and the browser has a quiet moment (or after a short
+ * wait at most). The 3D view and its download start then, so the drawing is the first
+ * paint and taps on it aren't held up by three.js starting.
+ */
+let settled = false
+function useSettled(wanted: boolean): boolean {
+  const [ready, setReady] = useState(settled)
+  useEffect(() => {
+    if (!wanted || ready) return
+    let idle = 0
+    let timer = 0
+    const done = () => {
+      settled = true
+      setReady(true)
+    }
+    const frame = requestAnimationFrame(() => {
+      // Safari has no requestIdleCallback.
+      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(done, { timeout: 1200 })
+      else timer = window.setTimeout(done, 200)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (idle) window.cancelIdleCallback(idle)
+      clearTimeout(timer)
+    }
+  }, [wanted, ready])
+  return ready
+}
+
 type Mode = '3d' | 'drawing'
 const MODE_KEY = 'skate-hotspot/sheet-mode'
 function initialMode(): Mode {
@@ -60,6 +90,7 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
       // Remembering the choice is a convenience only.
     }
   }
+  const show3d = useSettled(mode === '3d') && mode === '3d'
   const [listOpen, setListOpen] = useState(false)
   const mainRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
@@ -138,7 +169,7 @@ export function SkateSheet({ side, model, answers, proposed, marks, selected, on
           if (mode === 'drawing' && !(e.target as Element).closest('.dw-zone.is-interactive')) onDeselect()
         }}
       >
-        {mode === '3d' ? (
+        {show3d ? (
           <Suspense fallback={render(view, false)}>
             <Skate3D model={model} wheels={model.layout.setup} marks={marks} selected={selected} view={view} onZone={onZone} onDeselect={onDeselect} />
           </Suspense>

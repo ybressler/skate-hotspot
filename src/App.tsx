@@ -92,11 +92,41 @@ export default function App() {
     return () => clearTimeout(t)
   }, [removed])
 
-  const switchSide = (s: Side) => {
-    setSide(s)
-    closeEditor()
-    setRemoved(undefined)
-  }
+  const switchSide = useCallback(
+    (s: Side) => {
+      setSide(s)
+      closeEditor()
+      setRemoved(undefined)
+    },
+    [closeEditor],
+  )
+
+  // Selecting a spot or switching panes changes neither the setup, the plan nor the summary.
+  // Keeping their elements lets React skip those (large) subtrees on such updates.
+  const setupPanel = useMemo(
+    () => <SetupPanel session={session} side={side} model={model} proposed={dx.proposedFrame} dispatch={dispatch} />,
+    [session, side, model, dx.proposedFrame, dispatch],
+  )
+  const countL = session.feet.L.marks.length
+  const countR = session.feet.R.marks.length
+  const bothSkates = useMemo(
+    () => (
+      <BothSkates
+        side={side}
+        dxs={{ [side]: dx, [otherSide]: otherDx } as Record<Side, Diagnosis>}
+        counts={{ L: countL, R: countR }}
+        onOpen={(s) => {
+          switchSide(s)
+          setPane('plan')
+        }}
+      />
+    ),
+    [side, otherSide, dx, otherDx, countL, countR, switchSide],
+  )
+  const report = useMemo(
+    () => <Report session={session} side={side} dx={dx} otherDx={otherDx} dispatch={dispatch} onSwitchSide={() => switchSide(otherSide)} />,
+    [session, side, dx, otherDx, dispatch, switchSide, otherSide],
+  )
 
   return (
     <div className="app" data-pane={pane} data-view={view}>
@@ -170,7 +200,7 @@ export default function App() {
           <h2 className="pane-title">
             <span className="pane-n">2</span> Your skate &amp; feet
           </h2>
-          <SetupPanel session={session} side={side} model={model} proposed={dx.proposedFrame} dispatch={dispatch} />
+          {setupPanel}
           <div className="pane-foot">
             {!session.isExample && (
               <button type="button" className="btn btn-quiet" onClick={loadExample}>
@@ -233,22 +263,14 @@ export default function App() {
               )
             }
           />
-          <BothSkates
-            side={side}
-            dxs={{ [side]: dx, [otherSide]: otherDx } as Record<Side, Diagnosis>}
-            counts={{ L: session.feet.L.marks.length, R: session.feet.R.marks.length }}
-            onOpen={(s) => {
-              switchSide(s)
-              setPane('plan')
-            }}
-          />
+          {bothSkates}
         </section>
 
         <section className="pane pane-plan" aria-label="Fix plan">
           <h2 className="pane-title">
             <span className="pane-n">3</span> Fix plan
           </h2>
-          <Report session={session} side={side} dx={dx} otherDx={otherDx} dispatch={dispatch} onSwitchSide={() => switchSide(otherSide)} />
+          {report}
         </section>
       </main>
 
