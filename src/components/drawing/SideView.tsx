@@ -172,6 +172,7 @@ export function SideView({ model, face, marks, marking, selected, onZone, compac
             layout.wheels.map((w) => w.u),
             r,
             frameTop - groundH,
+            [layout.rearMountU, layout.frontMountU],
           )
           const toPath = (pts: readonly (readonly [number, number])[]) =>
             pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f(X(x))},${f(Y(groundH + y))}`).join('') + 'Z'

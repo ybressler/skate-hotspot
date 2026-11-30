@@ -5,7 +5,7 @@ import type { WheelSetup } from '../domain/equipment'
 import type { SkateModel } from '../domain/model'
 import type { PainMark, ZoneId } from '../domain/types'
 import { ZONES, ZONE_BY_ID, type ViewId } from '../domain/zones'
-import { geoFor, type Geo } from '../motion/kinematics'
+import { DEFAULT_GEO, geoFor, type Geo } from '../motion/kinematics'
 import { precompile, studioEnvironment } from '../motion/lighting'
 import { buildSkate, makeSkateMaterials, setSkateColors, zoneLocal } from '../motion/skateMesh'
 import { lowPower } from '../motion/lowPower'
@@ -23,7 +23,9 @@ interface Props {
   onDeselect: () => void
 }
 
+/** Where the camera looks for the default 4×110 skate; it follows the boot up or down for other setups. */
 const TARGET = new THREE.Vector3(0, 0.11, 0)
+const targetY = (geo: Geo) => TARGET.y + geo.insoleY - DEFAULT_GEO.insoleY
 const DIST = 0.82
 
 /** Camera direction (from the target) for each preset, in skate-local terms; s flips medial/lateral. */
@@ -135,7 +137,7 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
     scene.add(floor)
     track(floor.geometry, shadowMat)
 
-    const sm = makeSkateMaterials(readColors())
+    const sm = makeSkateMaterials(readColors(), lite)
     track({ dispose: sm.dispose })
 
     const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 10)
@@ -173,7 +175,7 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
     const place = () => {
       const w = width
       const h = height
-      dir.copy(camera.position).sub(TARGET).normalize()
+      dir.copy(camera.position).sub(controls.target).normalize()
       const shown: Spot[] = []
       for (const sp of spots) {
         p.copy(sp.local).project(camera)
@@ -228,9 +230,9 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
         tween.k = Math.min(1, tween.k + 1 / 30)
         const e = tween.k < 0.5 ? 2 * tween.k * tween.k : 1 - (-2 * tween.k + 2) ** 2 / 2
         // Swing the direction so the camera moves around the skate instead of through it.
-        const dist = camera.position.distanceTo(TARGET)
+        const dist = camera.position.distanceTo(controls.target)
         dir.copy(tween.from).lerp(tween.to, e).normalize()
-        camera.position.copy(TARGET).addScaledVector(dir, dist)
+        camera.position.copy(controls.target).addScaledVector(dir, dist)
         if (tween.k >= 1) tween = undefined
       }
       const moving = controls.update()
@@ -286,13 +288,30 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
         }
         const geoms: { dispose(): void }[] = []
         const { group } = buildSkate(geo, s, sm.mats, (...d) => geoms.push(...d), lite)
+        const first = !skate
         scene.add(group)
         skate = { group, geoms }
+        const flipped = s !== side
         side = s
         collectSpots(geo)
-        // A new foot starts from the current preset, mirrored for that foot.
-        tween = undefined
-        camera.position.copy(TARGET).addScaledVector(presetDir(viewRef.current, s, dir), DIST)
+        if (first) {
+          controls.target.set(0, targetY(geo), 0)
+          camera.position.copy(controls.target).addScaledVector(presetDir(viewRef.current, s, dir), DIST)
+        } else {
+          // Other equipment: keep the skater's orbit and zoom. Follow the boot up or down so it
+          // stays put on screen, and land any view swing that was under way.
+          if (tween) {
+            // Measure before moving: copy() would put the camera on the target first.
+            const dist = camera.position.distanceTo(controls.target)
+            camera.position.copy(controls.target).addScaledVector(tween.to, dist)
+            tween = undefined
+          }
+          const dy = targetY(geo) - controls.target.y
+          controls.target.y += dy
+          camera.position.y += dy
+          // The other foot is a mirror image, so mirror the camera: "Inside" stays the inside.
+          if (flipped) camera.position.z = 2 * controls.target.z - camera.position.z
+        }
         controls.update()
         if (ready) kick()
         else
@@ -304,13 +323,14 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
       },
       setView: (v) => {
         if (shown) {
-          tween = { from: camera.position.clone().sub(TARGET).normalize(), to: presetDir(v, side), k: 0 }
+          tween = { from: camera.position.clone().sub(controls.target).normalize(), to: presetDir(v, side), k: 0 }
           kick()
           return
         }
         // Hidden: no one would see the swing, so be at the new preset when shown.
         tween = undefined
-        camera.position.copy(TARGET).addScaledVector(presetDir(v, side, dir), DIST)
+        const dist = camera.position.distanceTo(controls.target)
+        camera.position.copy(controls.target).addScaledVector(presetDir(v, side, dir), dist)
         controls.update()
       },
       setActive: (on) => {

@@ -46,6 +46,23 @@ export class App {
     await this.page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
   }
 
+  /**
+   * Turns the 3D skate about its vertical axis by `turn` of a full circle (0.06 is about 22°),
+   * dragging across empty space near the bottom-left corner of the view. A drag the height of
+   * the view is one full turn, whatever the screen size.
+   */
+  async turnSkate(turn: number) {
+    const box = await this.drawing().boundingBox()
+    if (!box) throw new Error('The skate view is not on screen')
+    const x = box.x + box.width * 0.1
+    const y = box.y + box.height * 0.9
+    const dx = turn * box.height
+    await this.page.mouse.move(x, y)
+    await this.page.mouse.down()
+    for (let i = 1; i <= 10; i++) await this.page.mouse.move(x + (dx * i) / 10, y)
+    await this.page.mouse.up()
+  }
+
   /** A tappable spot in the current view. Its name is the spot, plus ", marked …" once marked. */
   spot(name: string): Locator {
     return this.drawing().getByRole('button', { name: new RegExp(`^${escape(name)}(,|$)`) })

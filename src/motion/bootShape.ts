@@ -13,6 +13,10 @@ import { lastOutline } from '../domain/geometry'
  * curls in over the top. In front of the ankle the two halves meet over the instep and toes.
  * Around the ankle the walls stop at the collar line (φ = PHI_COLLAR) and the surface turns
  * down inside the boot instead, so the opening has a padded edge and a dark lining.
+ *
+ * On top of that come the details that make it read as a moulded race shell: a narrower heel,
+ * a waist under the arch and a wider forefoot; a cupped heel; bumps over both ankle bones; an
+ * outside collar a little lower than the inside; toe spring and a slight heel pitch.
  */
 
 export const SOLE = 0.007
@@ -87,6 +91,10 @@ const PLAN = (() => {
 /** Length of the boot outline, as a fraction of the nominal boot length (the toe tip). */
 export const U_TIP = PLAN.tip
 
+/** Boot size the shape is drawn at, metres (the heel and ankle shaping below are in metres). */
+export const BOOT_L = 0.265
+export const BOOT_W = 0.1
+
 function edgeAt(e: { u: number[]; v: number[] }, u: number): number {
   const { u: us, v: vs } = e
   if (u <= us[0]) return 0
@@ -118,28 +126,28 @@ interface Profile {
 }
 
 const SPEED: Profile = {
-  // Behind the opening these set the collar line: highest at the Achilles, lower over the ankle bones.
+  // Behind the opening these set the collar line: tallest at the Achilles, scooped over the
+  // ankle bones. In front, the instep sweeps down in an S to a long, low toe.
   crown: [
-    [0, 0.1417],
-    [0.05, 0.137],
-    [0.12, 0.1225],
-    [0.2, 0.1175],
-    [0.27, 0.1125],
-    [0.32, 0.1035],
-    [0.38, 0.08],
-    [0.43, 0.071],
-    [0.5, 0.062],
-    [0.6, 0.052],
-    [0.7, 0.045],
-    [0.8, 0.039],
-    [0.86, 0.035],
-    [0.9, 0.032],
+    [0, 0.1466],
+    [0.05, 0.1393],
+    [0.12, 0.1212],
+    [0.2, 0.1127],
+    [0.27, 0.1091],
+    [0.32, 0.103],
+    [0.38, 0.079],
+    [0.43, 0.07],
+    [0.5, 0.06],
+    [0.6, 0.049],
+    [0.7, 0.041],
+    [0.8, 0.035],
+    [0.88, 0.029],
   ],
   lean: [
-    [0, 0.72],
-    [0.12, 0.8],
-    [0.25, 0.8],
-    [0.32, 0.88],
+    [0, 0.9],
+    [0.1, 0.9],
+    [0.22, 0.88],
+    [0.32, 0.92],
     [0.38, 1],
   ],
   dip: [
@@ -160,9 +168,9 @@ const SPEED: Profile = {
     [0.97, 0.024],
   ],
   tongue: [
-    [0.28, 0.113],
-    [0.31, 0.103],
-    [0.35, 0.09],
+    [0.275, 0.11],
+    [0.31, 0.1],
+    [0.35, 0.087],
   ],
   open: 0.38,
 }
@@ -206,32 +214,66 @@ const URBAN: Profile = {
   open: 0.42,
 }
 
-/** Boot length the shape is drawn at, metres (the heel shaping below is in metres). */
-export const BOOT_L = 0.265
-
-const CURL = 1.15
-const a = (phi: number) => (1 - Math.cos((phi * Math.PI) / 2)) ** CURL
+/** Cross-section curl: rounder around the heel, squarer shoulders over the forefoot. */
+const CURL = curve([
+  [0, 0.95],
+  [0.15, 0.98],
+  [0.4, 1.15],
+  [1, 1.15],
+])
+const a = (phi: number, k: number) => (1 - Math.cos((phi * Math.PI) / 2)) ** k
 const b = (phi: number) => Math.sin((phi * Math.PI) / 2)
-const A_COLLAR = a(PHI_COLLAR)
 const B_COLLAR = b(PHI_COLLAR)
-/** Inverse of a(): the φ at which the arch has curled in by fraction `k`. */
-const aInv = (k: number) => (2 / Math.PI) * Math.acos(1 - Math.min(1, Math.max(0, k)) ** (1 / CURL))
+/** Inverse of a(): the φ at which the arch has curled in by fraction `f`. */
+const aInv = (f: number, k: number) => (2 / Math.PI) * Math.acos(1 - Math.min(1, Math.max(0, f)) ** (1 / k))
+
+/**
+ * Plan shape of the shell against the last: a narrower heel, a waist under the arch (more on
+ * the inside, which gives the arch its curve) and a slightly wider forefoot.
+ */
+const LAT_W = curve([
+  [0, 0.9],
+  [0.16, 0.91],
+  [0.3, 0.98],
+  [0.4, 0.96],
+  [0.55, 1.01],
+  [0.68, 1.03],
+  [0.85, 1.01],
+  [0.95, 1],
+])
+const MED_W = curve([
+  [0, 0.9],
+  [0.16, 0.9],
+  [0.28, 0.96],
+  [0.4, 0.88],
+  [0.52, 0.97],
+  [0.66, 1.03],
+  [0.78, 1.02],
+  [0.92, 1],
+])
+const latEdge = (u: number) => edgeAt(PLAN.lat, u) * LAT_W(u)
+const medEdge = (u: number) => edgeAt(PLAN.med, u) * MED_W(u)
 
 /**
  * Heel cup seen from the side: the shell bulges back around the heel bone, tucks in at the
- * Achilles and flares a little at the collar. Metres along x, fading out toward the midfoot.
+ * Achilles and flares back a little at the collar. Metres along x, fading out toward the midfoot.
  */
-const HEEL: Table = [
-  [-SOLE, 0.0035],
-  [0.003, -0.0012],
-  [0.015, -0.0038],
-  [0.03, -0.0048],
-  [0.058, -0.001],
-  [0.085, 0.0042],
-  [0.105, 0.003],
-  [0.13, 0.0005],
-]
-const heelT = curve(HEEL)
+const HEEL = curve([
+  [-SOLE, 0.004],
+  [0.004, -0.0016],
+  [0.018, -0.0055],
+  [0.034, -0.0062],
+  [0.056, -0.0015],
+  [0.08, 0.0058],
+  [0.098, 0.0045],
+  [0.114, 0],
+  [0.13, -0.0015],
+])
+const heelShift = (u: number, y: number) => {
+  if (u >= 0.24) return 0
+  const k = 1 - u / 0.24
+  return HEEL(y) * k * k * (3 - 2 * k)
+}
 
 /**
  * The shell curls under at the sole like a bathtub rather than meeting it at a sharp corner,
@@ -246,11 +288,40 @@ const TUCK = curve([
 ])
 const PHI_TUCK = 0.2
 const tuck = (u: number, phi: number) => (phi >= PHI_TUCK ? 1 : 1 - TUCK(u) * (1 - Math.sin(((phi / PHI_TUCK) * Math.PI) / 2)))
-const heelShift = (u: number, y: number) => {
-  if (u >= 0.24) return 0
-  const k = 1 - u / 0.24
-  return heelT(y) * k * k * (3 - 2 * k)
+
+/**
+ * Seen from behind, the heel counter pinches in at the Achilles between the heel bulge and the
+ * collar: a fraction of the half-width, strongest at the back and fading out by the ankle.
+ */
+const pinch = (u: number, y: number) => {
+  if (u >= 0.3) return 0
+  const k = 1 - u / 0.3
+  const dy = (y - 0.084) / 0.022
+  return 0.16 * Math.exp(-dy * dy) * k * k * (3 - 2 * k)
 }
+
+/** The outside collar sits a little lower than the inside, as on real shells. Metres. */
+const LAT_DROP = curve([
+  [0, 0],
+  [0.06, 0.003],
+  [0.12, 0.006],
+  [0.24, 0.006],
+  [0.32, 0.002],
+  [0.38, 0],
+])
+
+/** Moulded bumps over the ankle bones: the inner one higher and further forward. */
+const ANKLE_BUMP = 0.005
+const ankle = (u: number, y: number, side: number) => {
+  const [cu, cy] = side > 0 ? [0.15, 0.062] : [0.19, 0.074]
+  const du = (u - cu) / 0.055
+  const dy = (y - cy) / 0.017
+  return ANKLE_BUMP * Math.exp(-(du * du + dy * dy))
+}
+
+/** Toe spring (the toe lifts off the frame line) and a slight heel pitch. Metres. */
+const spring = (u: number) => 0.006 * Math.min(1, Math.max(0, (u - 0.7) / (U_TIP - 0.7))) ** 1.6
+const pitch = (u: number) => 0.0028 * Math.max(0, 1 - u / 0.5) ** 2
 
 export interface BootShape {
   kind: SkateKind
@@ -258,14 +329,20 @@ export interface BootShape {
   centre(u: number): number
   halfWidth(u: number): number
   crown(u: number): number
-  /** Height of the collar line (top of the shell walls) at u. */
+  /** Height of the collar line (top of the shell walls) at u, on the inside. */
   collar(u: number): number
   wrap(u: number): number
+  /** φ of the line between the lower shell and the upper. */
+  wrapPhi(u: number): number
+  /** How far the sole is lifted at u: toe spring plus heel pitch. */
+  lift(u: number): number
+  /** Toe spring alone (the underside of the sole follows only this). */
+  spring(u: number): number
   open: number
   /** Surface point: x as a length fraction (u plus the heel shaping), y in metres above the insole, z as a width fraction (+ lateral). */
   point(u: number, side: number, phi: number, out?: THREE.Vector3): THREE.Vector3
   /** φ on the outer wall at height h (capped at the collar). */
-  wallPhi(u: number, h: number): number
+  wallPhi(u: number, side: number, h: number): number
   /** φ on the closed arch where the surface is `dz` metres from the centre line. */
   archPhiAt(u: number, dz: number, width: number): number
   /** Outward normal of the cross-section at (u, side, φ), ignoring the slope along the boot. */
@@ -283,45 +360,50 @@ export function bootShape(kind: SkateKind): BootShape {
   const P = kind === 'urban' ? URBAN : SPEED
   const lastCrown = P.crown[P.crown.length - 1]
   const crownT = curve(P.crown)
-  const leanT = curve(P.lean)
-  const dipT = curve(P.dip)
+  const lean = curve(P.lean)
+  const dip = curve(P.dip)
   const wrapT = curve(P.wrap)
+  const speed = kind === 'speed'
 
-  const centre = (u: number) => (edgeAt(PLAN.lat, u) + edgeAt(PLAN.med, u)) / 2
-  const halfWidth = (u: number) => Math.max(0, (edgeAt(PLAN.lat, u) - edgeAt(PLAN.med, u)) / 2)
+  const centre = (u: number) => (latEdge(u) + medEdge(u)) / 2
+  const halfWidth = (u: number) => Math.max(0, (latEdge(u) - medEdge(u)) / 2)
   const crown = (u: number) => {
     if (u <= lastCrown[0]) return crownT(u)
-    // The toe box rounds down to the sole edge in a quarter ellipse.
+    // The toe rounds down to the sole: a long, low nose, pointed but not sharp.
     const q = Math.min(1, (u - lastCrown[0]) / (PLAN.tip - lastCrown[0]))
-    return -SOLE + (lastCrown[1] + SOLE) * Math.sqrt(Math.max(0, 1 - q * q))
+    return -SOLE + (lastCrown[1] + SOLE) * Math.max(0, 1 - q ** 1.8) ** 0.6
   }
-  const lean = leanT
-  const dip = dipT
   const collar = (u: number) => -SOLE + (crown(u) + SOLE) * B_COLLAR
   const wrap = (u: number) => Math.min(wrapT(u), collar(u) - 0.0005)
+  const lift = (u: number) => spring(u) + pitch(u)
+  /** Arch height on one side: the outside collar is a little lower on speed shells. */
+  const archH = (u: number, side: number) => crown(u) + SOLE - (speed && side > 0 ? LAT_DROP(u) / B_COLLAR : 0)
 
   const point = (u: number, side: number, phi: number, out = new THREE.Vector3()) => {
     const c = centre(u)
     const h = halfWidth(u)
     const L = lean(u)
-    const H = crown(u) + SOLE
-    let z: number
+    const k = CURL(u)
+    const H = archH(u, side)
     let y = -SOLE + H * b(phi)
+    let z: number
     if (phi <= PHI_COLLAR) {
-      z = c + side * h * (1 - L * a(phi)) * tuck(u, phi)
+      z = c + side * (h * (1 - L * a(phi, k)) * tuck(u, phi) * (1 - pinch(u, y)) + (speed ? ankle(u, y, side) / BOOT_W : 0))
     } else {
       // Past the collar line the surface heads for the centre line; inside the opening it also drops.
-      const zc = c + side * h * (1 - L * A_COLLAR)
-      z = zc + (c - zc) * ((a(phi) - A_COLLAR) / (1 - A_COLLAR))
+      const aw = a(PHI_COLLAR, k)
+      const yc = -SOLE + H * B_COLLAR
+      const zc = c + side * (h * (1 - L * aw) * (1 - pinch(u, yc)) + (speed ? ankle(u, yc, side) / BOOT_W : 0))
+      z = zc + (c - zc) * ((a(phi, k) - aw) / (1 - aw))
       const s = (phi - PHI_COLLAR) / (1 - PHI_COLLAR)
       y -= dip(u) * (1 - (1 - s) ** 3)
     }
-    return out.set(u + heelShift(u, y) / BOOT_L, y, z)
+    return out.set(u + heelShift(u, y) / BOOT_L, y + lift(u), z)
   }
 
   // Tongue: on the instep it rides the arch; behind the opening it stands up in front of the shin.
   const tongueRise = curve([...P.tongue, [P.open, crown(P.open) + TONGUE_T * 0.5]])
-  const tongue = (u: number) => (u >= P.open ? crown(u) + TONGUE_T * 0.5 : tongueRise(u))
+  const tongue = (u: number) => (u >= P.open ? crown(u) + TONGUE_T * 0.5 : tongueRise(u)) + lift(u)
 
   const shape: BootShape = {
     kind,
@@ -330,16 +412,22 @@ export function bootShape(kind: SkateKind): BootShape {
     crown,
     collar,
     wrap,
+    wrapPhi: (u) => {
+      const H = crown(u) + SOLE
+      return H > 0 ? Math.min(PHI_COLLAR, (2 / Math.PI) * Math.asin(Math.min(1, (wrap(u) + SOLE) / H))) : 0
+    },
+    lift,
+    spring,
     open: P.open,
     point,
-    wallPhi: (u, hgt) => {
-      const H = crown(u) + SOLE
-      const k = Math.min(B_COLLAR, Math.max(0, (hgt + SOLE) / H))
+    wallPhi: (u, side, hgt) => {
+      const H = archH(u, side)
+      const k = Math.min(B_COLLAR, Math.max(0, (hgt - lift(u) + SOLE) / H))
       return (2 / Math.PI) * Math.asin(k)
     },
     archPhiAt: (u, dz, width) => {
       const h = halfWidth(u) * width
-      return h <= 0 ? 1 : aInv(1 - dz / h)
+      return h <= 0 ? 1 : aInv(1 - dz / h, CURL(u))
     },
     normal: (u, side, phi, width, out = new THREE.Vector3()) => {
       const e = 0.01
