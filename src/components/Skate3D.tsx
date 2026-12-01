@@ -425,7 +425,7 @@ export default function Skate3D({ active = true, model, wheels, marks, selected,
   }, [])
 
   useEffect(() => engineRef.current?.setActive(active), [active])
-  useEffect(() => engineRef.current?.setSkate(geoFor(wheels, model.kind), s), [s, wheels, model.kind])
+  useEffect(() => engineRef.current?.setSkate(geoFor(wheels, model.kind, model.boot), s), [s, wheels, model.kind, model.boot])
   useEffect(() => engineRef.current?.setView(view), [view])
   // Marks change the buttons; reposition them on the next frame.
   useEffect(() => engineRef.current?.refresh(), [marks, selected])
@@ -467,11 +467,8 @@ function readColors() {
   const cs = getComputedStyle(document.documentElement)
   const v = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback
   return {
-    carbon: v('--m3-carbon', '#2a333c'),
     frame: v('--m3-frame', '#3556d6'),
     wheel: v('--m3-wheel', '#e9eef2'),
     hub: v('--m3-hub', '#1b2129'),
-    upper: v('--m3-upper', '#e9ecf0'),
-    fabric: v('--m3-fabric', '#15181c'),
   }
 }

@@ -11,7 +11,7 @@
  * inside edge, recover), not motion-capture data.
  */
 
-import { WHEELS, type SkateKind, type WheelSetup } from '../domain/equipment'
+import { DEFAULT_BOOT, WHEELS, type BootId, type SkateKind, type WheelSetup } from '../domain/equipment'
 
 export type ScenarioId = 'good' | 'ankle-in' | 'ankle-out' | 'toe-push' | 'sit-back' | 'upright' | 'knees-in' | 'corner'
 
@@ -24,6 +24,8 @@ export const LEG_FAULTS: ScenarioId[] = ['ankle-in', 'ankle-out', 'toe-push', 'k
 /** Skate geometry for the chosen wheels, in metres. */
 export interface Geo {
   kind: SkateKind
+  /** Which boot is drawn: each Bont model has its own cuff, colours and trim. */
+  boot: BootId
   setup: WheelSetup
   wheelX: number[]
   wheelR: number
@@ -37,12 +39,12 @@ export interface Geo {
  * Wheels are centred under the boot at the frame's axle spacing, with the frame's top at its
  * deck height above them. Urban soles sit a little higher off the frame.
  */
-export function geoFor(setup: WheelSetup, kind: SkateKind): Geo {
+export function geoFor(setup: WheelSetup, kind: SkateKind, boot: BootId = kind === 'urban' ? 'urban' : DEFAULT_BOOT): Geo {
   const { count, d, pitch, deck } = WHEELS[setup]
   const wheelX = Array.from({ length: count }, (_, i) => ((i - (count - 1) / 2) * pitch) / 1000)
   const frameTop = (d + deck) / 1000
   const insoleY = frameTop + (kind === 'urban' ? 0.018 : 0.013)
-  return { kind, setup, wheelX, wheelR: d / 2000, frameTop, insoleY, ankleHeight: insoleY + 0.074 }
+  return { kind, boot, setup, wheelX, wheelR: d / 2000, frameTop, insoleY, ankleHeight: insoleY + 0.074 }
 }
 
 export const DEFAULT_GEO = geoFor('4x110', 'speed')

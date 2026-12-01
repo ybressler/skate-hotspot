@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { BOOTS, type BootId, type BootLook } from '../domain/equipment'
 import { frameOutline } from '../domain/frameShape'
 import { offsetOutline } from '../domain/geometry'
 import type { ZoneId } from '../domain/types'
 import { BOOT_L, BOOT_W, bootShape, PHI_COLLAR, SOLE, U_TIP, type BootShape } from './bootShape'
 import { DEFAULT_GEO, type Geo } from './kinematics'
+import { BUNCH_END, BUNCH_START, overlay, phiAtHeight } from './bootParts'
 import { mergeAt, placed, roundedRect, splitGroups, sweep } from './meshKit'
 import { buildCuff, CUFF_LEAN, cuffPoint, cuffT, PIVOT_H, PIVOT_U, urbanShellTrim } from './urbanBoot'
 
@@ -68,8 +70,60 @@ const ON_CUFF: Partial<Record<ZoneId, { deg: number; h: number } | 'front'>> = {
 /** Spots that ride on an urban cuff, so they swing with it in the motion lab. */
 export const CUFF_ZONES = Object.keys(ON_CUFF) as ZoneId[]
 
+/** Extra rows of stitching above the carbon edge, metres: the Slipstream's pinstripes. */
+const STITCH_ROWS: Partial<Record<BootId, number[]>> = {
+  'bont-slipstream': [0, 0.0065, 0.011],
+}
+
+/** Height of the aluminium mounting blocks under boots that have them. */
+const BLOCK = 0.0042
+
+/**
+ * The Semi Race III's rigid plastic cuff: it wraps the heel from one side to the other as far
+ * forward as u = CUFF_U1, from a lower edge that dips to the hinge rivet over the ankle bone up
+ * to just under the padded collar. Heights are metres above the insole.
+ */
+const CUFF_U1 = 0.3
+const CUFF_GAP = 0.0012
+const CUFF_THICK = 0.0026
+const CUFF_RIVET_U = 0.165
+const CUFF_LOW: [number, number][] = [
+  [0, 0.07],
+  [0.09, 0.068],
+  [0.165, 0.062],
+  [0.24, 0.08],
+  [0.3, 0.092],
+]
+function cuffEdges(shape: BootShape, u: number, side: number): [number, number] {
+  let lo = CUFF_LOW[CUFF_LOW.length - 1][1]
+  for (let i = 1; i < CUFF_LOW.length; i++) {
+    const [u0, h0] = CUFF_LOW[i - 1]
+    const [u1, h1] = CUFF_LOW[i]
+    if (u <= u1) {
+      const k = (u - u0) / (u1 - u0)
+      lo = h0 + (h1 - h0) * (k * k * (3 - 2 * k))
+      break
+    }
+  }
+  let hi = shape.point(u, side, PHI_COLLAR).y - 0.008
+  // Round the two front corners.
+  const r = 0.045
+  if (u > CUFF_U1 - r) {
+    const d = Math.min(1, (u - (CUFF_U1 - r)) / r)
+    const cut = 0.014 * (1 - Math.sqrt(1 - d * d))
+    lo += cut
+    hi -= cut
+  }
+  return [lo, hi]
+}
+const onCuff = (shape: BootShape, u: number, side: number, h: number) => {
+  if (!BOOTS[shape.boot].look.plasticCuff || u > CUFF_U1) return false
+  const [lo, hi] = cuffEdges(shape, u, side)
+  return h >= lo && h <= hi
+}
+
 export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THREE.Vector3 {
-  const shape = bootShape(geo.kind)
+  const shape = bootShape(geo.boot)
   const z = ZONE3D[zone]
   const out = new THREE.Vector3()
   const cuff = geo.kind === 'urban' ? ON_CUFF[zone] : undefined
@@ -90,7 +144,8 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
       const phi = shape.wallPhi(z.u, z.side, z.h)
       const p = shape.point(z.u, z.side, phi)
       const n = shape.normal(z.u, z.side, phi, FOOT_W)
-      out.set(X(p.x), p.y + n.y * LIFT, p.z * FOOT_W + n.z * LIFT)
+      const lift = LIFT + (onCuff(shape, z.u, z.side, z.h) ? CUFF_GAP + CUFF_THICK : 0)
+      out.set(X(p.x), p.y + n.y * lift, p.z * FOOT_W + n.z * lift)
       break
     }
     case 'crown':
@@ -106,7 +161,7 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
     }
     case 'back': {
       const p = shape.point(0, 1, shape.wallPhi(0, 1, z.h))
-      out.set(X(p.x) - LIFT - 0.001, z.h, 0)
+      out.set(X(p.x) - LIFT - 0.001 - (onCuff(shape, 0, 1, z.h) ? CUFF_GAP + CUFF_THICK : 0), z.h, 0)
       break
     }
     case 'tip': {
@@ -131,67 +186,63 @@ export function zoneLocal(zone: ZoneId, s: 1 | -1, geo: Geo = DEFAULT_GEO): THRE
 }
 
 export interface SkateMaterials {
-  /** Lower shell and heel counter: carbon twill under clearcoat. Also the aero helmet. */
+  /** Lower shell and heel counter: carbon under clearcoat, in the boot's weave. Also the aero helmet. */
   carbon: THREE.MeshPhysicalMaterial
-  /** Glossy synthetic upper over the toes and sides. */
+  /** Synthetic upper over the toes and sides, in the boot's finish. */
   upper: THREE.MeshPhysicalMaterial
   /** Padded collar, tongue, strap and lining. */
   fabric: THREE.MeshStandardMaterial
   lace: THREE.MeshStandardMaterial
-  /** Soles, toe bumpers and moulded trim. */
+  /** Stitching and buckle levers. */
+  trim: THREE.MeshStandardMaterial
+  /** Soles, toe caps and moulded trim. */
   plastic: THREE.MeshStandardMaterial
   /** Urban lower shell: satin moulded plastic in the dark colour. */
   shell: THREE.MeshPhysicalMaterial
-  /** Urban cuff: the same satin plastic in the contrasting (upper) colour. */
+  /** Urban cuff, or the Semi Race III's plastic cuff: satin moulded plastic. */
   cuff: THREE.MeshPhysicalMaterial
   /** Anodised frame plates, bridge and spokes: brushed metal under a dyed finish. */
   frame: THREE.MeshPhysicalMaterial
-  /** Bare polished aluminium: machined edges, bolts, eyelets and bearings. */
+  /** Bare polished aluminium: machined edges, bolts, eyelets, bearings and mounting blocks. */
   bolt: THREE.MeshStandardMaterial
   wheel: THREE.MeshPhysicalMaterial
   hub: THREE.MeshStandardMaterial
 }
 
+/** Colours that follow the page theme. The boot's own colours come from its stock look. */
 export interface SkateColors {
-  carbon: string
   frame: string
   wheel: string
   hub: string
-  upper?: string
-  fabric?: string
 }
-
-const UPPER = '#e9ecf0'
-const FABRIC = '#15181c'
 
 /** Anodising darkens the dye a little compared with the flat colour token. */
 const ANODISED = 0.82
 
+type Weave = BootLook['weave']
+
 /** `lite` drops the costlier shader features (brushed anisotropy, sheen) for weak devices. */
 export function makeSkateMaterials(c: SkateColors, lite = false): { mats: SkateMaterials; dispose: () => void } {
-  const twill = makeTwillTexture()
-  twill.wrapS = twill.wrapT = THREE.RepeatWrapping
-  twill.repeat.set(140, 140)
-  const upper = c.upper ?? UPPER
+  const weaves: Record<Weave, THREE.Texture> = {
+    // Tows about 1.5–2 mm wide, as on a 3K twill; finer than that only shimmers into moiré.
+    twill: weaveTexture(makeTwillTexture(['#ffffff', '#d9d9d9', '#c8c8c8', '#a8a8a8']), 90),
+    // Silver thread woven through the tows: bright, high-contrast squares that glint.
+    silver: weaveTexture(makeTwillTexture(['#ffffff', '#ececec', '#a2a2a2', '#868686']), 70),
+    forged: weaveTexture(makeForgedTexture(), 6),
+    none: weaveTexture(makeTwillTexture(['#ffffff', '#d9d9d9', '#c8c8c8', '#a8a8a8']), 90),
+  }
+  const holo = makeHoloTexture()
+  holo.wrapS = holo.wrapT = THREE.RepeatWrapping
+  holo.repeat.set(9, 9)
   const mats: SkateMaterials = {
-    carbon: new THREE.MeshPhysicalMaterial({ color: c.carbon, roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.12, map: twill }),
-    // A pearl finish: the thin-film sheen shifts slightly with the viewing angle, like a coated race boot.
-    upper: new THREE.MeshPhysicalMaterial({
-      color: upper,
-      roughness: 0.3,
-      metalness: 0.2,
-      clearcoat: 1,
-      clearcoatRoughness: 0.06,
-      iridescence: 0.6,
-      iridescenceIOR: 1.45,
-      iridescenceThicknessMinimum: 220,
-      iridescenceThicknessMaximum: 680,
-    }),
-    fabric: new THREE.MeshStandardMaterial({ color: c.fabric ?? FABRIC, roughness: 0.92, metalness: 0 }),
-    lace: new THREE.MeshStandardMaterial({ color: upper, roughness: 0.7, metalness: 0 }),
-    plastic: new THREE.MeshStandardMaterial({ color: c.carbon, roughness: 0.5, metalness: 0 }),
-    shell: new THREE.MeshPhysicalMaterial({ color: c.carbon, roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
-    cuff: new THREE.MeshPhysicalMaterial({ color: upper, roughness: 0.45, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    carbon: new THREE.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.12, map: weaves.twill }),
+    upper: new THREE.MeshPhysicalMaterial({ iridescenceIOR: 1.45 }),
+    fabric: new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }),
+    lace: new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0 }),
+    trim: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1 }),
+    plastic: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0 }),
+    shell: new THREE.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    cuff: new THREE.MeshPhysicalMaterial({ roughness: 0.45, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
     // Anodised 7075: dyed metal with brushing marks running along the frame.
     frame: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(c.frame).multiplyScalar(ANODISED),
@@ -215,26 +266,67 @@ export function makeSkateMaterials(c: SkateColors, lite = false): { mats: SkateM
     }),
     hub: new THREE.MeshStandardMaterial({ color: c.hub, roughness: 0.35, metalness: 0.6 }),
   }
+  mats.carbon.userData.weaves = weaves
+  mats.upper.userData.holo = holo
   return {
     mats,
     dispose: () => {
-      twill.dispose()
+      Object.values(weaves).forEach((t) => t.dispose())
+      holo.dispose()
       Object.values(mats).forEach((m) => m.dispose())
     },
   }
 }
 
 export function setSkateColors(mats: SkateMaterials, c: SkateColors) {
-  mats.carbon.color.set(c.carbon)
-  mats.plastic.color.set(c.carbon)
-  mats.shell.color.set(c.carbon)
-  mats.cuff.color.set(c.upper ?? UPPER)
   mats.frame.color.set(c.frame).multiplyScalar(ANODISED)
   mats.wheel.color.set(c.wheel)
   mats.hub.color.set(c.hub)
-  mats.upper.color.set(c.upper ?? UPPER)
-  mats.lace.color.set(c.upper ?? UPPER)
-  mats.fabric.color.set(c.fabric ?? FABRIC)
+}
+
+/** How each finish of the upper catches the light. */
+const FINISH: Record<BootLook['finish'], Partial<THREE.MeshPhysicalMaterialParameters> & { film?: [number, number] }> = {
+  // A pearl coat: a thin-film sheen that shifts slightly with the viewing angle.
+  pearl: { roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06, iridescence: 0.6, film: [220, 680] },
+  // Holographic foil: mirror-bright, with rainbow ripples that slide as the boot turns.
+  holo: { roughness: 0.14, metalness: 0.8, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 1, film: [120, 940] },
+  gloss: { roughness: 0.2, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0 },
+  // Microfibre or leather-look skin: soft, with only a faint sheen.
+  matte: { roughness: 0.62, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, iridescence: 0 },
+}
+
+/** How the resin over each weave reflects. */
+const WEAVE: Record<Weave, { roughness: number; metalness: number }> = {
+  twill: { roughness: 0.42, metalness: 0.15 },
+  silver: { roughness: 0.3, metalness: 0.55 },
+  forged: { roughness: 0.34, metalness: 0.2 },
+  none: { roughness: 0.42, metalness: 0.15 },
+}
+
+/** Dresses the shared materials in one boot's stock colours, finish and weave. */
+export function dressSkate(mats: SkateMaterials, look: BootLook) {
+  // Plain assignment, so the physical material's setters notice when iridescence turns on or off.
+  const { film, ...finish } = FINISH[look.finish]
+  Object.assign(mats.upper, finish, film ? { iridescenceThicknessMinimum: film[0], iridescenceThicknessMaximum: film[1] } : {})
+  mats.upper.color.set(look.upper)
+  const holo: THREE.Texture | undefined = mats.upper.userData.holo
+  if (holo) {
+    const map = look.finish === 'holo' ? holo : null
+    if (mats.upper.iridescenceThicknessMap !== map) {
+      mats.upper.iridescenceThicknessMap = map
+      mats.upper.needsUpdate = true
+    }
+  }
+  const weaves: Record<Weave, THREE.Texture> | undefined = mats.carbon.userData.weaves
+  if (weaves) mats.carbon.map = weaves[look.weave]
+  Object.assign(mats.carbon, WEAVE[look.weave])
+  mats.carbon.color.set(look.carbon)
+  mats.plastic.color.set(look.carbon)
+  mats.shell.color.set(look.carbon)
+  mats.cuff.color.set(look.plasticCuff ?? look.upper)
+  mats.fabric.color.set(look.padding)
+  mats.lace.color.set(look.laces)
+  mats.trim.color.set(look.trim)
 }
 
 export interface SkateMesh {
@@ -259,7 +351,13 @@ export function buildSkate(
   lite = false,
 ): SkateMesh {
   const urban = geo.kind === 'urban'
-  const shape = bootShape(geo.kind)
+  const { look, mount } = BOOTS[geo.boot]
+  dressSkate(mats, look)
+  const shape = bootShape(geo.boot)
+  // A distance boot with a tall plastic cuff laces further forward and has a second strap.
+  const tall = !!look.plasticCuff
+  // Boots on aluminium mounting blocks stand on them, with a thinner carbon sole above.
+  const blocks = mount.lateral === 'frame-slots'
   const iy = geo.insoleY
   const group = new THREE.Group()
   const fabricParts: THREE.BufferGeometry[] = []
@@ -267,8 +365,10 @@ export function buildSkate(
   const darkParts: THREE.BufferGeometry[] = []
   const laceParts: THREE.BufferGeometry[] = []
   const soleParts: THREE.BufferGeometry[] = []
-  /** Small parts in the frame's anodised colour. */
-  const accentParts: THREE.BufferGeometry[] = []
+  /** Stitching and buckle levers, in the boot's trim colour. */
+  const trimParts: THREE.BufferGeometry[] = []
+  /** Non-indexed polished parts (extrusions), merged without conversion. */
+  const metalFlat: THREE.BufferGeometry[] = []
   /** A point on the boot surface in skate coordinates. */
   const at = (u: number, side: number, phi: number) => {
     const p = shape.point(u, side, phi)
@@ -278,6 +378,8 @@ export function buildSkate(
     const n = shape.normal(u, side, phi, FOOT_W)
     return new THREE.Vector3(0, n.y, s * n.z)
   }
+  /** A point on the boot's centre line at height y, for telling outward from inward. */
+  const axis = (u: number, y: number) => new THREE.Vector3(X(u), y, s * shape.centre(u) * FOOT_W)
 
   /* ---------- shell: lower shell, glossy upper and lining as one smooth surface ---------- */
   const shell = shellGeometry(shape, s, iy, lite)
@@ -333,32 +435,38 @@ export function buildSkate(
       layer(offsetOutline(outline, 0.0006), geo.frameTop + 0.0042, geo.frameTop + 0.0058)
       layer(offsetOutline(outline, 0.0015), geo.frameTop + 0.0058, soleTop)
     } else {
-      layer(offsetOutline(outline, 0.0014), geo.frameTop, soleTop)
+      layer(offsetOutline(outline, 0.0014), geo.frameTop + (blocks ? BLOCK : 0), soleTop)
     }
   }
 
-  /* ---------- stitched seam where the carbon meets the upper ---------- */
+  /* ---------- stitched seam where the carbon meets the upper (some boots add parallel rows) ---------- */
   if (!urban) {
-    const stitchG = new THREE.BoxGeometry(1, 1, 1)
+    // Each stitch is one flat quad facing out: from any distance a box reads the same.
+    const stitchG = new THREE.PlaneGeometry(1, 1)
     const SPACING = 0.0036
-    for (const side of [-1, 1]) {
+    // φ of a line `d` metres above the carbon edge.
+    const rowPhi = (u: number, d: number) => {
+      const H = shape.crown(u) + SOLE
+      return H > 0 ? Math.min(PHI_COLLAR, (2 / Math.PI) * Math.asin(Math.min(1, (shape.wrap(u) + SOLE + d) / H))) : 0
+    }
+    for (const [d, side] of (STITCH_ROWS[geo.boot] ?? [0]).flatMap((d) => [[d, -1] as const, [d, 1] as const])) {
       let run = 0
       let prev: THREE.Vector3 | undefined
       const steps = lite ? 160 : 320
       for (let i = 0; i <= steps; i++) {
         const u = 0.1 + ((0.965 - 0.1) * i) / steps
         // Around the heel the carbon runs right up to the collar: no seam there.
-        if (shape.wrap(u) > shape.collar(u) - 0.006) {
+        if (shape.wrap(u) + d > shape.collar(u) - 0.006) {
           prev = undefined
           continue
         }
-        const phi = shape.wrapPhi(u)
+        const phi = rowPhi(u, d)
         const p = at(u, side, phi)
         if (prev) run += p.distanceTo(prev)
         prev = p
         if (run < SPACING) continue
         run = 0
-        const t = at(u + 0.002, side, shape.wrapPhi(u + 0.002)).sub(p).normalize()
+        const t = at(u + 0.002, side, rowPhi(u + 0.002, d)).sub(p).normalize()
         const nrm = normalAt(u, side, phi)
         nrm.addScaledVector(t, -nrm.dot(t)).normalize()
         // Just below the line, on the carbon side, slightly raised.
@@ -367,8 +475,8 @@ export function buildSkate(
         if (new THREE.Vector3().crossVectors(t, down).dot(nrm) < 0) t.negate()
         const m = new THREE.Matrix4()
           .makeBasis(t.clone().multiplyScalar(0.0024), down.clone().multiplyScalar(0.0006), nrm.clone().multiplyScalar(0.0005))
-          .setPosition(p.clone().addScaledVector(down, 0.0016).addScaledVector(nrm, 0.0002))
-        laceParts.push(stitchG.clone().applyMatrix4(m))
+          .setPosition(p.clone().addScaledVector(down, 0.0016).addScaledVector(nrm, 0.0004))
+        trimParts.push(stitchG.clone().applyMatrix4(m))
       }
     }
     stitchG.dispose()
@@ -408,7 +516,7 @@ export function buildSkate(
   }
 
   /* ---------- tongue ---------- */
-  const uToe = urban ? 0.64 : 0.75
+  const uToe = urban ? 0.64 : tall ? 0.83 : 0.75
   {
     const n = lite ? 14 : 28
     const path: THREE.Vector3[] = []
@@ -434,9 +542,9 @@ export function buildSkate(
   /* ---------- eyelets and laces ---------- */
   {
     // Urban laces run through eyelets on the edges of the shell's throat, over the liner's tongue.
-    const pairs = urban ? 5 : 6
-    const u0 = urban ? 0.42 : 0.44
-    const u1 = urban ? 0.6 : 0.71
+    const pairs = urban || tall ? 5 : 6
+    const u0 = urban ? 0.42 : tall ? 0.58 : 0.44
+    const u1 = urban ? 0.6 : tall ? 0.8 : 0.71
     const eyeG = new THREE.TorusGeometry(0.0027, 0.0009, 4, lite ? 8 : 10)
     const rows: THREE.Vector3[][] = []
     for (let i = 0; i < pairs; i++) {
@@ -466,13 +574,15 @@ export function buildSkate(
     lace(rows[pairs - 1][0], rows[pairs - 1][1], u1)
   }
 
-  /* ---------- ankle strap and buckle (urban closures live on the cuff) ---------- */
+  /* ---------- straps and ratchet buckles (urban closures live on the cuff) ---------- */
   if (!urban) {
-    const wall = (u: number, side: number, h: number) => {
+    /** A point `off` metres out from the wall at height h. */
+    const wall = (u: number, side: number, h: number, off = 0.0024) => {
       const phi = shape.wallPhi(u, side, h)
-      return at(u, side, phi).addScaledVector(normalAt(u, side, phi), 0.0024)
+      return at(u, side, phi).addScaledVector(normalAt(u, side, phi), off)
     }
-    const rim = (u: number, side: number) => at(u, side, PHI_COLLAR).add(new THREE.Vector3(0, urban ? 0.012 : 0.0105, s * side * 0.004))
+    const rim = (u: number, side: number) => at(u, side, PHI_COLLAR).add(new THREE.Vector3(0, 0.0105, s * side * 0.004))
+    /** Over the tongue at u, clear of its surface. */
     const front = (u: number) => {
       const e = 0.01
       const t = new THREE.Vector2(X(u + e) - X(u - e), shape.tongue(u + e) - shape.tongue(u - e))
@@ -480,32 +590,119 @@ export function buildSkate(
       const d = shape.tongueT * 0.5 + 0.004
       return new THREE.Vector3(X(u) + n.x * d, iy + shape.tongue(u) + n.y * d, s * shape.centre(u) * FOOT_W)
     }
-    const ctrl = urban
-      ? [wall(0.17, -1, 0.14), rim(0.25, -1), front(0.315), rim(0.24, 1), wall(0.14, 1, 0.142)]
-      : [wall(0.22, -1, 0.07), rim(0.275, -1), front(0.302), rim(0.262, 1), wall(0.165, 1, 0.08)]
-    const path = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal').getSpacedPoints(lite ? 14 : 30)
-    const axisY = iy + (urban ? 0.1 : 0.06)
-    const outward = path.map((p) => {
-      const u = p.x / FOOT_L + BOOT_CENTRE
-      return new THREE.Vector3(p.x - X(Math.min(0.3, u)), p.y - axisY, p.z - s * shape.centre(u) * FOOT_W).normalize()
-    })
-    const thick = path.map(() => 0.0013)
-    const half = path.map(() => (urban ? 0.015 : 0.0125))
-    const lifted = path.map((p, i) => p.clone().addScaledVector(outward[i], 0.0013))
-    fabricParts.push(sweep(lifted, outward, thick, half, 8, 6))
+    /** Sweeps a strap through `ctrl`, facing away from `inside`, with a ratchet buckle on its end. */
+    const strap = (ctrl: THREE.Vector3[], inside: (u: number, p: THREE.Vector3) => THREE.Vector3) => {
+      const path = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal').getSpacedPoints(lite ? 14 : 30)
+      const outward = path.map((p) => p.clone().sub(inside(p.x / FOOT_L + BOOT_CENTRE, p)).normalize())
+      const thick = path.map(() => 0.0013)
+      const half = path.map(() => 0.0125)
+      const lifted = path.map((p, i) => p.clone().addScaledVector(outward[i], 0.0013))
+      fabricParts.push(sweep(lifted, outward, thick, half, 8, 6))
 
-    // Ratchet buckle where the strap ends on the outside of the ankle.
-    const end = lifted[lifted.length - 1]
-    const t = new THREE.Vector3().subVectors(end, lifted[lifted.length - 3]).normalize()
-    const n = outward[outward.length - 1].clone().addScaledVector(t, -outward[outward.length - 1].dot(t)).normalize()
-    const b = new THREE.Vector3().crossVectors(t, n)
-    const basis = new THREE.Matrix4().makeBasis(t, n, b)
-    const body = new THREE.BoxGeometry(0.03, 0.0055, 0.018).applyMatrix4(basis)
-    body.translate(end.x + n.x * 0.003 - t.x * 0.008, end.y + n.y * 0.003 - t.y * 0.008, end.z + n.z * 0.003 - t.z * 0.008)
-    const lever = new THREE.BoxGeometry(0.022, 0.0022, 0.008).applyMatrix4(basis)
-    lever.translate(end.x + n.x * 0.0062 - t.x * 0.007, end.y + n.y * 0.0062 - t.y * 0.007, end.z + n.z * 0.0062 - t.z * 0.007)
-    darkParts.push(body)
-    accentParts.push(lever)
+      // The ratchet buckle where the strap ends on the outside.
+      const end = lifted[lifted.length - 1]
+      const t = new THREE.Vector3().subVectors(end, lifted[lifted.length - 3]).normalize()
+      const n = outward[outward.length - 1].clone().addScaledVector(t, -outward[outward.length - 1].dot(t)).normalize()
+      const b = new THREE.Vector3().crossVectors(t, n)
+      const basis = new THREE.Matrix4().makeBasis(t, n, b)
+      const body = new THREE.BoxGeometry(0.03, 0.0055, 0.018).applyMatrix4(basis)
+      body.translate(end.x + n.x * 0.003 - t.x * 0.008, end.y + n.y * 0.003 - t.y * 0.008, end.z + n.z * 0.003 - t.z * 0.008)
+      const lever = new THREE.BoxGeometry(0.022, 0.0022, 0.008).applyMatrix4(basis)
+      lever.translate(end.x + n.x * 0.0062 - t.x * 0.007, end.y + n.y * 0.0062 - t.y * 0.007, end.z + n.z * 0.0062 - t.z * 0.007)
+      darkParts.push(body)
+      trimParts.push(lever)
+    }
+    if (tall) {
+      // One strap round the top of the plastic cuff, buckled on the outside...
+      const off = 0.0024 + CUFF_GAP + CUFF_THICK
+      strap(
+        [wall(0.2, -1, 0.146, off), wall(0.285, -1, 0.15, off), front(0.3), wall(0.275, 1, 0.148, off), wall(0.165, 1, 0.144, off)],
+        (u, p) => axis(Math.min(0.18, u), p.y - 0.01),
+      )
+      // ...and one across the instep, down to a buckle low on the outside of the heel.
+      strap([wall(0.52, -1, 0.045), wall(0.5, -1, 0.07), front(0.47), wall(0.43, 1, 0.062), wall(0.33, 1, 0.042)], (u) => axis(u, iy + 0.015))
+    } else {
+      strap([wall(0.22, -1, 0.07), rim(0.275, -1), front(0.302), rim(0.262, 1), wall(0.165, 1, 0.08)], (u) => axis(Math.min(0.3, u), iy + 0.06))
+    }
+  }
+
+  /* ---------- parts laid over the shell: plastic cuff, toe cap, lace cover ---------- */
+  if (tall) {
+    // The Semi Race III's rigid cuff, hinged on a rivet over each ankle bone.
+    const cuffG = overlay(
+      at,
+      {
+        u0: 0,
+        u1: CUFF_U1,
+        lo: (u, side) => shape.wallPhi(u, side, cuffEdges(shape, u, side)[0]),
+        hi: (u, side) => shape.wallPhi(u, side, cuffEdges(shape, u, side)[1]),
+        gap: () => CUFF_GAP,
+        thick: CUFF_THICK,
+        rows: lite ? 12 : 22,
+        cols: lite ? 5 : 9,
+        spacing: BUNCH_START,
+      },
+      (_, p) => axis(0.45, p.y),
+    )
+    const cuffMesh = new THREE.Mesh(cuffG, mats.cuff)
+    cuffMesh.name = 'cuff'
+    cuffMesh.castShadow = true
+    group.add(cuffMesh)
+    track(cuffG)
+    const dome = new THREE.SphereGeometry(0.0062, lite ? 10 : 16, lite ? 4 : 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1)
+    for (const side of [-1, 1]) {
+      const phi = shape.wallPhi(CUFF_RIVET_U, side, cuffEdges(shape, CUFF_RIVET_U, side)[0] + 0.011)
+      const n = normalAt(CUFF_RIVET_U, side, phi)
+      darkParts.push(placed(dome, at(CUFF_RIVET_U, side, phi).addScaledVector(n, CUFF_GAP + CUFF_THICK - 0.0004), n, new THREE.Vector3(0, 1, 0)))
+    }
+    dome.dispose()
+  }
+  if (look.toeCap) {
+    // A rubber protector over the toe: a sliver at the sole along the sides, rising to cover the tip.
+    const capH = (u: number) => {
+      const k = Math.min(1, Math.max(0, (u - 0.8) / 0.12))
+      return 0.007 + 0.024 * k * k * (3 - 2 * k)
+    }
+    const capG = overlay(
+      at,
+      {
+        u0: 0.79,
+        u1: U_TIP - 0.0005,
+        lo: () => 0,
+        hi: (u, side) => phiAtHeight(shape, u, side, shape.lift(u) - SOLE + capH(u)),
+        gap: () => 0.0005,
+        thick: 0.0018,
+        rows: lite ? 8 : 14,
+        cols: lite ? 4 : 7,
+        spacing: BUNCH_END,
+      },
+      (_, p) => axis(0.6, p.y - 0.01),
+    )
+    soleParts.push(capG.toNonIndexed())
+    capG.dispose()
+  }
+  if (look.laceCover) {
+    // An anti-stretch lace cover over the back half of the laces, in the padding colour.
+    const edge = (u: number) => shape.archPhiAt(u, shape.tongueHW + 0.011, FOOT_W)
+    const coverG = overlay(
+      at,
+      {
+        u0: 0.42,
+        u1: 0.585,
+        lo: edge,
+        hi: () => 1,
+        // Clear of the tongue and the laces over it at the centre line; close to the shell at the edges.
+        gap: (u, phi) => {
+          const k = Math.min(1, Math.max(0, (phi - edge(u)) / ((1 - edge(u)) * 0.55)))
+          return 0.0028 + 0.0082 * k * k * (3 - 2 * k)
+        },
+        thick: 0.0016,
+        rows: lite ? 8 : 16,
+        cols: lite ? 6 : 10,
+      },
+      (u) => axis(u, iy - 0.01),
+    )
+    fabricParts.push(coverG)
   }
 
   /* ---------- urban: moulded trim on the shell, and the hinged cuff assembly ---------- */
@@ -590,6 +787,20 @@ export function buildSkate(
   const [padFaces, padEdges] = splitGroups(padG)
   padG.dispose()
   const padsAt: [number, number, number][] = urban ? [] : [-halfMount, halfMount].map((x) => [x, geo.frameTop - PAD - CHAMFER * 0.8, 0])
+  // The boot's aluminium mounting blocks, standing on the pads under the carbon sole.
+  if (blocks) {
+    const blockG = new THREE.ExtrudeGeometry(roundedRect(0.03, 0.026, 0.005), {
+      depth: BLOCK - 0.0008,
+      curveSegments: lite ? 2 : 4,
+      bevelEnabled: true,
+      bevelThickness: 0.0004,
+      bevelSize: 0.0004,
+      bevelSegments: 1,
+    })
+    blockG.rotateX(-Math.PI / 2)
+    metalFlat.push(mergeAt(blockG, [-halfMount, halfMount].map((x) => [x, geo.frameTop + 0.0004, 0])))
+    blockG.dispose()
+  }
   // Axles: socket-head bolts sitting flush in a polished counterbore, with spacers to the bearings.
   const ringG = new THREE.TorusGeometry(fo.boss * 0.56, 0.0007, 4, lite ? 14 : 22)
   const headG = new THREE.CylinderGeometry(fo.boss * 0.42, fo.boss * 0.42, 0.0011, lite ? 12 : 20).rotateX(Math.PI / 2)
@@ -605,14 +816,9 @@ export function buildSkate(
     }
   }
   for (const g of [ringG, headG, socketG, spacerG]) g.dispose()
-  const frameG = mergeGeometries([
-    bothSides(railFaces),
-    bridgeG.toNonIndexed(),
-    ...(padsAt.length ? [mergeAt(padFaces, padsAt)] : []),
-    ...accentParts.map((g) => g.toNonIndexed()),
-  ])
+  const frameG = mergeGeometries([bothSides(railFaces), bridgeG.toNonIndexed(), ...(padsAt.length ? [mergeAt(padFaces, padsAt)] : [])])
   const edgesG = mergeGeometries([bothSides(railEdges), ...(padsAt.length ? [mergeAt(padEdges, padsAt)] : [])])
-  for (const g of [bridgeG, padFaces, padEdges, ...accentParts]) g.dispose()
+  for (const g of [bridgeG, padFaces, padEdges]) g.dispose()
   const frame = new THREE.Mesh(frameG, mats.frame)
   frame.castShadow = true
   group.add(frame)
@@ -677,15 +883,23 @@ export function buildSkate(
   /* ---------- merged small parts ---------- */
   const fabricG = mergeGeometries(fabricParts)
   // Polished metal: frame edges (non-indexed extrusions) plus the small turned parts.
-  const metalG = mergeGeometries([edgesG, ...metalParts.map((g) => g.toNonIndexed())])
+  const metalG = mergeGeometries([edgesG, ...metalFlat, ...metalParts.map((g) => g.toNonIndexed())])
   const darkG = mergeGeometries(darkParts)
   const laceG = mergeGeometries(laceParts)
   const soleG = mergeGeometries(soleParts)
-  for (const g of [...fabricParts, ...metalParts, ...darkParts, ...laceParts, ...soleParts, edgesG]) g.dispose()
+  const trimG = trimParts.length ? mergeGeometries(trimParts) : undefined
+  for (const g of [...fabricParts, ...metalParts, ...metalFlat, ...darkParts, ...laceParts, ...soleParts, ...trimParts, edgesG]) g.dispose()
   const fabric = new THREE.Mesh(fabricG, mats.fabric)
   fabric.name = 'padding'
   fabric.castShadow = true
   group.add(new THREE.Mesh(soleG, mats.plastic), fabric, new THREE.Mesh(metalG, mats.bolt), new THREE.Mesh(darkG, mats.hub), new THREE.Mesh(laceG, mats.lace))
+
+  if (trimG) {
+    const trim = new THREE.Mesh(trimG, mats.trim)
+    trim.name = 'trim'
+    group.add(trim)
+    track(trimG)
+  }
 
   track(shell, soleG, frameG, tyresG, spokesG, fabricG, metalG, darkG, laceG)
   return { group, spokes, cuff }
@@ -778,7 +992,16 @@ function shellGeometry(shape: BootShape, s: 1 | -1, iy: number, lite: boolean): 
   return g
 }
 
-function makeTwillTexture(): THREE.CanvasTexture {
+function weaveTexture(t: THREE.CanvasTexture, repeat: number): THREE.CanvasTexture {
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.repeat.set(repeat, repeat)
+  // Fine weaves shimmer into moiré where the shell turns away; anisotropic filtering calms them.
+  t.anisotropy = 8
+  return t
+}
+
+/** A 2×2 twill: diagonal runs of light and dark tows, each shaded along its length. */
+function makeTwillTexture([onA, onB, offA, offB]: string[]): THREE.CanvasTexture {
   const n = 64
   const cv = document.createElement('canvas')
   cv.width = cv.height = n
@@ -786,16 +1009,84 @@ function makeTwillTexture(): THREE.CanvasTexture {
   const cell = n / 8
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
-      // 2×2 twill: diagonal runs of light and dark tows.
       const on = ((x + y) >> 1) % 2 === 0
       const grad = g.createLinearGradient(x * cell, y * cell, (x + (on ? 1 : 0)) * cell, (y + (on ? 0 : 1)) * cell)
-      grad.addColorStop(0, on ? '#ffffff' : '#c8c8c8')
-      grad.addColorStop(1, on ? '#d9d9d9' : '#a8a8a8')
+      grad.addColorStop(0, on ? onA : offA)
+      grad.addColorStop(1, on ? onB : offB)
       g.fillStyle = grad
       g.fillRect(x * cell, y * cell, cell, cell)
     }
   }
   const t = new THREE.CanvasTexture(cv)
   t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/**
+ * Forged carbon: chopped strands pressed at random angles, so it reads as dark marble with
+ * brighter chips rather than a regular weave. Chips wrap at the edges, so the tile repeats.
+ */
+function makeForgedTexture(): THREE.CanvasTexture {
+  const n = 256
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = n
+  const g = cv.getContext('2d')!
+  g.fillStyle = '#8a8a8a'
+  g.fillRect(0, 0, n, n)
+  // A fixed seed: every skate gets the same pattern.
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * n
+    const y = rnd() * n
+    // Broad, angular chips of pressed tow, each with its own sheen.
+    const len = 18 + rnd() * 40
+    const wid = 9 + rnd() * 18
+    const a = rnd() * Math.PI
+    const v = Math.round(105 + rnd() * 110)
+    const skew = (rnd() - 0.5) * wid
+    g.fillStyle = `rgb(${v},${v},${v})`
+    for (const dx of [-n, 0, n]) {
+      for (const dy of [-n, 0, n]) {
+        g.save()
+        g.translate(x + dx, y + dy)
+        g.rotate(a)
+        g.beginPath()
+        g.moveTo(-len / 2, -wid / 2 + skew * 0.3)
+        g.lineTo(len / 2 - skew, -wid / 2)
+        g.lineTo(len / 2, wid / 2)
+        g.lineTo(-len / 2 + skew, wid / 2 - skew * 0.3)
+        g.closePath()
+        g.fill()
+        g.restore()
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(cv)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/**
+ * Film thickness for holographic foil (three.js reads the green channel): soft ripples, so the
+ * rainbow bands wander across the boot. Whole-number frequencies keep the tile seamless.
+ */
+function makeHoloTexture(): THREE.DataTexture {
+  const n = 128
+  const data = new Uint8Array(n * n * 4)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const u = x / n
+      const v = y / n
+      const w = Math.sin(2 * Math.PI * (2 * u + 0.45 * Math.sin(2 * Math.PI * (v + 0.3 * Math.sin(2 * Math.PI * u)))))
+      const c = Math.round(255 * (0.5 + 0.5 * w))
+      data.set([c, c, c, 255], (y * n + x) * 4)
+    }
+  }
+  const t = new THREE.DataTexture(data, n, n)
+  t.magFilter = THREE.LinearFilter
+  t.minFilter = THREE.LinearMipmapLinearFilter
+  t.generateMipmaps = true
+  t.needsUpdate = true
   return t
 }

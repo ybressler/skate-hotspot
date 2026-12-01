@@ -55,7 +55,7 @@ const SIDES: Side[] = ['L', 'R']
 export default function MotionLab({ session, onOpenBench }: { session: SessionState; onOpenBench?: () => void }) {
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const boot = bootOf(session.skater)
-  const geo = useMemo(() => geoFor(wheelsOf(session.skater), boot.kind), [session.skater, boot.kind])
+  const geo = useMemo(() => geoFor(wheelsOf(session.skater), boot.kind, boot.id), [session.skater, boot.kind, boot.id])
   const initial = useMemo(() => topMatch(session), [session])
   const [scenario, setScenario] = useState<ScenarioId>(() => initial?.id ?? 'good')
   const [faultSide, setFaultSide] = useState<FaultSide>(() => initial?.side ?? 'both')
@@ -792,12 +792,9 @@ function readColors(): SceneColors {
     grid: v('--m3-grid'),
     lane: v('--m3-lane'),
     body: v('--m3-body'),
-    carbon: v('--m3-carbon'),
     frame: v('--m3-frame'),
     wheel: v('--m3-wheel'),
     hub: v('--m3-hub'),
-    upper: v('--m3-upper'),
-    fabric: v('--m3-fabric'),
     heat: [v('--heat-1'), v('--heat-2'), v('--heat-3')],
     cobalt: v('--cobalt'),
   }

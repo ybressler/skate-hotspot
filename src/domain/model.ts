@@ -1,7 +1,7 @@
 import { RAYS, footOutline, lastOutline, type Pt } from './geometry'
 import { analyseSizing, type SizingResult } from './sizing'
 import { skateLayout, type SkateLayout } from './skate'
-import { bootOf, type SkateKind } from './equipment'
+import { bootOf, type BootId, type SkateKind } from './equipment'
 import type { FramePosition, SessionState, Side } from './types'
 
 export const DEFAULT_FOOT = { lengthMm: 265, widthMm: 100 }
@@ -13,6 +13,8 @@ export const URBAN_CUFF_RISE_MM = 55
 export interface SkateModel {
   side: Side
   kind: SkateKind
+  /** Which boot: the 3D view draws each model's own cuff, colours and trim. */
+  boot: BootId
   footL: number
   footW: number
   /** True when the skater entered both foot measurements. */
@@ -42,6 +44,7 @@ export function buildSkateModel(session: SessionState, side: Side, frameOverride
   return {
     side,
     kind: bootOf(session.skater).kind,
+    boot: bootOf(session.skater).id,
     footL,
     footW,
     measured: a.lengthMm !== undefined && a.widthMm !== undefined,

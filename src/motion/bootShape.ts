@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { SkateKind } from '../domain/equipment'
+import type { BootId, SkateKind } from '../domain/equipment'
 import { lastOutline } from '../domain/geometry'
 
 /**
@@ -126,6 +126,8 @@ interface Profile {
   /** Toe spring and heel pitch, metres. */
   spring: number
   pitch: number
+  /** How strongly the heel counter pinches in at the Achilles (0 for none). */
+  pinch: number
 }
 
 const SPEED: Profile = {
@@ -180,6 +182,7 @@ const SPEED: Profile = {
   open: 0.38,
   spring: 0.006,
   pitch: 0.0028,
+  pinch: 1,
 }
 
 /**
@@ -234,6 +237,86 @@ const URBAN: Profile = {
   open: 0.62,
   spring: 0.003,
   pitch: 0,
+  pinch: 0,
+}
+
+/**
+ * Where each Bont model differs from the base race shell (the Eclipse), traced from the product
+ * photos: how far the carbon heel counter reaches and, on the Semi Race III, the taller cuff.
+ */
+const MODELS: Partial<Record<BootId, Partial<Profile>>> = {
+  // A big carbon counter whose edge sweeps diagonally from the midfoot up to the collar.
+  'bont-slipstream': {
+    wrap: [
+      [0, 1],
+      [0.12, 1],
+      [0.2, 0.092],
+      [0.3, 0.06],
+      [0.4, 0.04],
+      [0.5, 0.02],
+      [0.58, 0.012],
+      [0.9, 0.012],
+      [0.97, 0.02],
+    ],
+  },
+  // Forged carbon base, standing a little higher along the sides.
+  'bont-vaypor-7': {
+    wrap: [
+      [0, 1],
+      [0.14, 1],
+      [0.22, 0.088],
+      [0.32, 0.055],
+      [0.44, 0.03],
+      [0.55, 0.021],
+      [0.9, 0.019],
+      [0.97, 0.027],
+    ],
+  },
+  // A distance boot: the cuff stands about an inch above the ankle bone, level all round rather
+  // than scooped over the ankle bones; the tongue rises with it. Carbon shows only low on the heel,
+  // and the plastic cuff smooths the back, so the Achilles pinch is shallow.
+  'bont-semi-race-3': {
+    pinch: 0.25,
+    crown: [
+      [0, 0.207],
+      [0.06, 0.205],
+      [0.14, 0.201],
+      [0.22, 0.199],
+      [0.28, 0.193],
+      [0.32, 0.175],
+      [0.35, 0.128],
+      [0.38, 0.079],
+      [0.43, 0.07],
+      [0.5, 0.06],
+      [0.6, 0.049],
+      [0.7, 0.041],
+      [0.8, 0.035],
+      [0.88, 0.029],
+    ],
+    dip: [
+      [0, 0.13],
+      [0.2, 0.118],
+      [0.28, 0.095],
+      [0.33, 0.045],
+      [0.38, 0],
+    ],
+    wrap: [
+      [0, 0.05],
+      [0.1, 0.05],
+      [0.22, 0.044],
+      [0.32, 0.03],
+      [0.45, 0.015],
+      [0.6, 0.009],
+      [0.9, 0.009],
+      [0.97, 0.013],
+    ],
+    tongue: [
+      [0.27, 0.172],
+      [0.3, 0.162],
+      [0.33, 0.135],
+      [0.36, 0.098],
+    ],
+  },
 }
 
 /** Cross-section curl: rounder around the heel, squarer shoulders over the forefoot. */
@@ -354,6 +437,7 @@ const pitchShape = (u: number) => Math.max(0, 1 - u / 0.5) ** 2
 
 export interface BootShape {
   kind: SkateKind
+  boot: BootId
   /** Centre line and half-width of the plan outline at u (fractions of width). */
   centre(u: number): number
   halfWidth(u: number): number
@@ -383,12 +467,13 @@ export interface BootShape {
   tongueHW: number
 }
 
-const cache = new Map<SkateKind, BootShape>()
+const cache = new Map<BootId, BootShape>()
 
-export function bootShape(kind: SkateKind): BootShape {
-  const hit = cache.get(kind)
+export function bootShape(boot: BootId): BootShape {
+  const hit = cache.get(boot)
   if (hit) return hit
-  const P = kind === 'urban' ? URBAN : SPEED
+  const kind: SkateKind = boot === 'urban' ? 'urban' : 'speed'
+  const P: Profile = kind === 'urban' ? URBAN : { ...SPEED, ...MODELS[boot] }
   const lastCrown = P.crown[P.crown.length - 1]
   const crownT = curve(P.crown)
   const lean = curve(P.lean)
@@ -410,7 +495,7 @@ export function bootShape(kind: SkateKind): BootShape {
   const lift = (u: number) => spring(u) + P.pitch * pitchShape(u)
   /** Sideways shaping on top of the arch, metres: ankle bumps (speed) or the ankle wrap (urban). */
   const bulge = (u: number, y: number, side: number) => (speed ? ankle(u, y, side) : urbanAnkle(u, y)) / BOOT_W
-  const pinchAt = (u: number, y: number) => (speed ? pinch(u, y) : 0)
+  const pinchAt = (u: number, y: number) => (P.pinch ? P.pinch * pinch(u, y) : 0)
   /** Arch height on one side: the outside collar is a little lower on speed shells. */
   const archH = (u: number, side: number) => crown(u) + SOLE - (speed && side > 0 ? LAT_DROP(u) / B_COLLAR : 0)
 
@@ -442,6 +527,7 @@ export function bootShape(kind: SkateKind): BootShape {
 
   const shape: BootShape = {
     kind,
+    boot,
     centre,
     halfWidth,
     crown,
@@ -484,6 +570,6 @@ export function bootShape(kind: SkateKind): BootShape {
     tongueT: P.tongueT,
     tongueHW: P.tongueHW,
   }
-  cache.set(kind, shape)
+  cache.set(boot, shape)
   return shape
 }

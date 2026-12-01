@@ -15,11 +15,8 @@ export interface SceneColors {
   grid: string
   lane: string
   body: string
-  carbon: string
   frame: string
   wheel: string
-  upper: string
-  fabric: string
   hub: string
   heat: [string, string, string]
   cobalt: string

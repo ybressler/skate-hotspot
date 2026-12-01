@@ -72,7 +72,35 @@ export interface BootProfile {
   narrowCuff?: boolean
   /** How much the heel area reshapes when molded. */
   heelReshapes: 'normal' | 'limited'
+  /** The stock colourway and trim, as in the maker's product photos. Only the 3D view reads it. */
+  look: BootLook
   sources: string[]
+}
+
+/**
+ * How a stock boot looks. Colours are the stock colourway; the 3D view draws each boot from this
+ * and the mount (exposed mounting blocks show under the sole).
+ */
+export interface BootLook {
+  /** The maker's name for the colourway. */
+  colourway: string
+  /** Outer skin over the toes and sides, and its finish. */
+  upper: string
+  finish: 'pearl' | 'holo' | 'gloss' | 'matte'
+  /** Carbon base and heel counter (urban: the plastic shell), and the weave it shows. */
+  carbon: string
+  weave: 'twill' | 'silver' | 'forged' | 'none'
+  /** Collar padding, tongue, lining and straps. */
+  padding: string
+  laces: string
+  /** Stitching and buckle levers. */
+  trim: string
+  /** A rigid plastic cuff over the ankle, closed by its own strap and buckle (Semi Race III). */
+  plasticCuff?: string
+  /** A rubber protector over the toe. */
+  toeCap?: boolean
+  /** A lace cover over the instep, in the padding colour (Slipstream). */
+  laceCover?: boolean
 }
 
 const bontMount = (size?: number) => (size !== undefined && size <= 215 ? 165 : 195)
@@ -95,6 +123,18 @@ export const BOOTS: Record<BootId, BootProfile> = {
     widths: 'Single width; testers say it runs wide',
     wheels: ['4x110', '3x125'],
     heelReshapes: 'limited',
+    look: {
+      colourway: 'Black',
+      upper: '#2a2d31',
+      finish: 'matte',
+      carbon: '#2b3036',
+      weave: 'twill',
+      padding: '#16181b',
+      laces: '#141619',
+      trim: '#7d848c',
+      plasticCuff: '#1d2024',
+      toeCap: true,
+    },
     sources: ['IW-SR3', 'RLE-SR3', 'BONT-SIZING-OLD'],
   },
   'bont-eclipse': {
@@ -120,6 +160,16 @@ export const BOOTS: Record<BootId, BootProfile> = {
     stockInsole: 'a flat 3 mm EVA sheet',
     narrowCuff: true,
     heelReshapes: 'limited',
+    look: {
+      colourway: 'Rainbow Silver Black',
+      upper: '#c9ced6',
+      finish: 'holo',
+      carbon: '#2a3037',
+      weave: 'twill',
+      padding: '#17191c',
+      laces: '#17191c',
+      trim: '#a9afb6',
+    },
     sources: ['BONT-ECL', 'BONT-HM', 'BONT-SIZE'],
   },
   'bont-slipstream': {
@@ -140,6 +190,17 @@ export const BOOTS: Record<BootId, BootProfile> = {
     widths: 'Standard width, narrower last than the Eclipse; MyBonts and full custom available',
     wheels: ['4x110', '3x125'],
     heelReshapes: 'limited',
+    look: {
+      colourway: 'White',
+      upper: '#eceeef',
+      finish: 'matte',
+      carbon: '#4b525a',
+      weave: 'silver',
+      padding: '#191b1e',
+      laces: '#f1f2f3',
+      trim: '#26292d',
+      laceCover: true,
+    },
     sources: ['BONT-HM', 'BONT-SLIP', 'BONT-SIZE'],
   },
   'bont-vaypor-7': {
@@ -160,6 +221,16 @@ export const BOOTS: Record<BootId, BootProfile> = {
     widths: 'Narrower last; stock, MyBonts and full custom',
     wheels: ['4x110', '3x125'],
     heelReshapes: 'normal',
+    look: {
+      colourway: 'Black/Green',
+      upper: '#17191c',
+      finish: 'gloss',
+      carbon: '#2a2e33',
+      weave: 'forged',
+      padding: '#121416',
+      laces: '#121416',
+      trim: '#35d07a',
+    },
     sources: ['BONT-HM', 'BONT-VAY7', 'BONT-SIZE'],
   },
   urban: {
@@ -180,6 +251,16 @@ export const BOOTS: Record<BootId, BootProfile> = {
     widths: 'Varies by brand',
     wheels: ['4x80'],
     heelReshapes: 'limited',
+    look: {
+      colourway: 'Generic',
+      upper: '#e9ecf0',
+      finish: 'matte',
+      carbon: '#2a333c',
+      weave: 'none',
+      padding: '#15181c',
+      laces: '#e9ecf0',
+      trim: '#15181c',
+    },
     sources: ['IW-URBAN', 'EB-MOUNTS', 'IW-MYFIT', 'INTUITION'],
   },
 }
