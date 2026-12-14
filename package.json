@@ -23,7 +23,7 @@
     "export": "node scripts/export-contributions.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource-variable/martian-mono": "^5.3.0",
     "@fontsource-variable/source-sans-3": "^5.3.1",
     "react": "^19.3.1",
